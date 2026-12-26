@@ -1,0 +1,83 @@
+{
+  "sha256": "BBDD6A3A9B523F67C3E29558322A12089C20F45CF9927E9B07446E49990B51D6",
+  "cases": [
+    {
+      "mode": "full",
+      "stats": {
+        "seen": 4,
+        "blocked": 0,
+        "network": 4,
+        "load_ms": 120,
+        "status": 200,
+        "css_rules": 1058
+      },
+      "early": "111001",
+      "late": "111101"
+    },
+    {
+      "mode": "on",
+      "stats": {
+        "seen": 4,
+        "blocked": 0,
+        "network": 4,
+        "load_ms": 120,
+        "status": 200,
+        "css_rules": 430
+      },
+      "early": "110001",
+      "late": "110101"
+    },
+    {
+      "mode": "network",
+      "stats": {
+        "seen": 4,
+        "blocked": 0,
+        "network": 4,
+        "load_ms": 119,
+        "status": 200,
+        "css_rules": 0
+      },
+      "early": "000001",
+      "late": "000001"
+    },
+    {
+      "mode": "bypass",
+      "stats": {
+        "seen": 4,
+        "blocked": 0,
+        "network": 4,
+        "load_ms": 165,
+        "status": 200,
+        "css_rules": 0
+      },
+      "early": "000001",
+      "late": "000001"
+    },
+    {
+      "mode": "generic-exception",
+      "stats": {
+        "seen": 4,
+        "blocked": 0,
+        "network": 4,
+        "load_ms": 127,
+        "status": 200,
+        "css_rules": 0
+      },
+      "early": "000001",
+      "late": "000001"
+    },
+    {
+      "mode": "off",
+      "stats": {
+        "seen": 0,
+        "blocked": 0,
+        "network": 4,
+        "load_ms": 86,
+        "status": 200,
+        "css_rules": 0
+      },
+      "early": "000001",
+      "late": "000001"
+    }
+  ]
+}

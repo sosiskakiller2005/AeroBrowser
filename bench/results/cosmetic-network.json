@@ -1,0 +1,109 @@
+{
+  "sha256": "BBDD6A3A9B523F67C3E29558322A12089C20F45CF9927E9B07446E49990B51D6",
+  "cases": [
+    {
+      "mode": "off",
+      "stats": {
+        "seen": 0,
+        "blocked": 0,
+        "network": 9,
+        "load_ms": 102,
+        "status": 200,
+        "css_rules": 0
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/bottomads.js",
+        "/banner_ads/banner.png",
+        "/track.gif",
+        "/normal.png",
+        "/submit",
+        "/ok",
+        "/favicon.ico"
+      ]
+    },
+    {
+      "mode": "on",
+      "stats": {
+        "seen": 9,
+        "blocked": 3,
+        "network": 6,
+        "load_ms": 137,
+        "status": 200,
+        "css_rules": 0
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/normal.png",
+        "/submit",
+        "/ok",
+        "/favicon.ico"
+      ]
+    },
+    {
+      "mode": "exception",
+      "stats": {
+        "seen": 9,
+        "blocked": 0,
+        "network": 9,
+        "load_ms": 106,
+        "status": 200,
+        "css_rules": 0
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/bottomads.js",
+        "/banner_ads/banner.png",
+        "/track.gif",
+        "/normal.png",
+        "/submit",
+        "/ok",
+        "/favicon.ico"
+      ]
+    },
+    {
+      "mode": "ads-only",
+      "stats": {
+        "seen": 9,
+        "blocked": 2,
+        "network": 7,
+        "load_ms": 210,
+        "status": 200,
+        "css_rules": 0
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/track.gif",
+        "/normal.png",
+        "/ok",
+        "/submit",
+        "/favicon.ico"
+      ]
+    },
+    {
+      "mode": "privacy-only",
+      "stats": {
+        "seen": 9,
+        "blocked": 1,
+        "network": 8,
+        "load_ms": 101,
+        "status": 200,
+        "css_rules": 0
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/bottomads.js",
+        "/banner_ads/banner.png",
+        "/normal.png",
+        "/submit",
+        "/ok",
+        "/favicon.ico"
+      ]
+    }
+  ]
+}

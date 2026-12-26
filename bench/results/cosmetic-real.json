@@ -1,0 +1,797 @@
+{
+  "sha256": "BBDD6A3A9B523F67C3E29558322A12089C20F45CF9927E9B07446E49990B51D6",
+  "pages": [
+    "https://arstechnica.com/",
+    "https://www.theguardian.com/international",
+    "https://www.tomshardware.com/"
+  ],
+  "settle": 18,
+  "observe": 7,
+  "cores": 16,
+  "runs": [
+    {
+      "name": "blank-off",
+      "cpuSecondsFirst": 0.141,
+      "mode": "off",
+      "processes": 1,
+      "WS": 17.76,
+      "Private": 2.88,
+      "cpu": 0.0,
+      "elapsedMs": 2374,
+      "tabs": [
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 0,
+          "load_ms": 0,
+          "status": 0,
+          "css_rules": 0
+        }
+      ],
+      "first": {
+        "Time": 1798321072137,
+        "Count": 1,
+        "WS": 17.76,
+        "Private": 2.88,
+        "Cpu": {
+          "36648": 0.140625
+        },
+        "Names": {
+          "36648": "AeroBrowser"
+        }
+      },
+      "last": {
+        "Time": 1798321074511,
+        "Count": 1,
+        "WS": 17.76,
+        "Private": 2.88,
+        "Cpu": {
+          "36648": 0.140625
+        },
+        "Names": {
+          "36648": "AeroBrowser"
+        }
+      }
+    },
+    {
+      "name": "blank-network",
+      "cpuSecondsFirst": 0.266,
+      "mode": "network",
+      "processes": 1,
+      "WS": 30.03,
+      "Private": 10.21,
+      "cpu": 0.0,
+      "elapsedMs": 2333,
+      "tabs": [
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 0,
+          "load_ms": 0,
+          "status": 0,
+          "css_rules": 0
+        }
+      ],
+      "first": {
+        "Time": 1798321079578,
+        "Count": 1,
+        "WS": 30.03,
+        "Private": 10.21,
+        "Cpu": {
+          "9432": 0.265625
+        },
+        "Names": {
+          "9432": "AeroBrowser"
+        }
+      },
+      "last": {
+        "Time": 1798321081911,
+        "Count": 1,
+        "WS": 30.03,
+        "Private": 10.21,
+        "Cpu": {
+          "9432": 0.265625
+        },
+        "Names": {
+          "9432": "AeroBrowser"
+        }
+      }
+    },
+    {
+      "name": "blank-full",
+      "cpuSecondsFirst": 0.406,
+      "mode": "full",
+      "processes": 1,
+      "WS": 32.82,
+      "Private": 13.57,
+      "cpu": 0.0,
+      "elapsedMs": 2347,
+      "tabs": [
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 0,
+          "load_ms": 0,
+          "status": 0,
+          "css_rules": 0
+        }
+      ],
+      "first": {
+        "Time": 1798321086462,
+        "Count": 1,
+        "WS": 32.82,
+        "Private": 13.57,
+        "Cpu": {
+          "12748": 0.40625
+        },
+        "Names": {
+          "12748": "AeroBrowser"
+        }
+      },
+      "last": {
+        "Time": 1798321088809,
+        "Count": 1,
+        "WS": 32.82,
+        "Private": 13.57,
+        "Cpu": {
+          "12748": 0.40625
+        },
+        "Names": {
+          "12748": "AeroBrowser"
+        }
+      }
+    },
+    {
+      "name": "off1",
+      "cpuSecondsFirst": 25.234,
+      "mode": "off",
+      "processes": 13,
+      "WS": 1390.3,
+      "Private": 874.34,
+      "cpu": 2.466,
+      "elapsedMs": 7445,
+      "tabs": [
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 73,
+          "load_ms": 3912,
+          "status": 200,
+          "css_rules": 0
+        },
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 93,
+          "load_ms": 3720,
+          "status": 200,
+          "css_rules": 0
+        },
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 228,
+          "load_ms": 12221,
+          "status": 200,
+          "css_rules": 0
+        }
+      ],
+      "first": {
+        "Time": 1798321107367,
+        "Count": 12,
+        "WS": 1288.46,
+        "Private": 807.81,
+        "Cpu": {
+          "23928": 1.609375,
+          "20716": 2.015625,
+          "33660": 6.265625,
+          "34824": 0.5625,
+          "4308": 6.34375,
+          "32460": 0.46875,
+          "41768": 0.140625,
+          "33728": 0.5625,
+          "39500": 0.265625,
+          "34932": 0.203125,
+          "37636": 3.328125,
+          "15668": 3.46875
+        },
+        "Names": {
+          "23928": "msedgewebview2",
+          "20716": "msedgewebview2",
+          "33660": "msedgewebview2",
+          "33728": "AeroBrowser",
+          "4308": "msedgewebview2",
+          "32460": "msedgewebview2",
+          "34824": "msedgewebview2",
+          "41768": "msedgewebview2",
+          "39500": "msedgewebview2",
+          "34932": "msedgewebview2",
+          "37636": "msedgewebview2",
+          "15668": "msedgewebview2"
+        }
+      },
+      "last": {
+        "Time": 1798321114812,
+        "Count": 13,
+        "WS": 1390.3,
+        "Private": 874.34,
+        "Cpu": {
+          "20716": 3.046875,
+          "4308": 6.5,
+          "18036": 0.125,
+          "23928": 1.609375,
+          "33660": 6.265625,
+          "15668": 3.484375,
+          "39500": 0.265625,
+          "41768": 0.140625,
+          "34824": 2.078125,
+          "37636": 3.421875,
+          "33728": 0.5625,
+          "34932": 0.203125,
+          "32460": 0.46875
+        },
+        "Names": {
+          "20716": "msedgewebview2",
+          "4308": "msedgewebview2",
+          "41768": "msedgewebview2",
+          "18036": "msedgewebview2",
+          "23928": "msedgewebview2",
+          "33660": "msedgewebview2",
+          "15668": "msedgewebview2",
+          "39500": "msedgewebview2",
+          "33728": "AeroBrowser",
+          "34824": "msedgewebview2",
+          "37636": "msedgewebview2",
+          "34932": "msedgewebview2",
+          "32460": "msedgewebview2"
+        }
+      }
+    },
+    {
+      "name": "network1",
+      "cpuSecondsFirst": 23.297,
+      "mode": "network",
+      "processes": 13,
+      "WS": 1277.77,
+      "Private": 752.29,
+      "cpu": 2.092,
+      "elapsedMs": 7514,
+      "tabs": [
+        {
+          "seen": 49,
+          "blocked": 8,
+          "network": 36,
+          "load_ms": 2605,
+          "status": 200,
+          "css_rules": 0
+        },
+        {
+          "seen": 98,
+          "blocked": 11,
+          "network": 81,
+          "load_ms": 3364,
+          "status": 200,
+          "css_rules": 0
+        },
+        {
+          "seen": 279,
+          "blocked": 21,
+          "network": 218,
+          "load_ms": 12327,
+          "status": 200,
+          "css_rules": 0
+        }
+      ],
+      "first": {
+        "Time": 1798321134474,
+        "Count": 12,
+        "WS": 1199.67,
+        "Private": 724.61,
+        "Cpu": {
+          "40132": 4.3125,
+          "13036": 0.40625,
+          "40164": 1.328125,
+          "37232": 7.5,
+          "28772": 0.328125,
+          "7880": 3.046875,
+          "32388": 0.9375,
+          "19948": 0.109375,
+          "40520": 2.90625,
+          "41296": 0.078125,
+          "27640": 1.5625,
+          "5552": 0.78125
+        },
+        "Names": {
+          "32388": "AeroBrowser",
+          "13036": "msedgewebview2",
+          "40164": "msedgewebview2",
+          "40132": "msedgewebview2",
+          "28772": "msedgewebview2",
+          "7880": "msedgewebview2",
+          "37232": "msedgewebview2",
+          "19948": "msedgewebview2",
+          "40520": "msedgewebview2",
+          "41296": "msedgewebview2",
+          "27640": "msedgewebview2",
+          "5552": "msedgewebview2"
+        }
+      },
+      "last": {
+        "Time": 1798321141988,
+        "Count": 13,
+        "WS": 1277.77,
+        "Private": 752.29,
+        "Cpu": {
+          "13036": 2.0625,
+          "7880": 3.046875,
+          "25160": 0.09375,
+          "37232": 7.53125,
+          "28772": 0.328125,
+          "40520": 3.46875,
+          "41296": 0.078125,
+          "19948": 0.109375,
+          "40132": 4.46875,
+          "32388": 0.9375,
+          "40164": 1.34375,
+          "27640": 1.5625,
+          "5552": 0.78125
+        },
+        "Names": {
+          "7880": "msedgewebview2",
+          "25160": "msedgewebview2",
+          "37232": "msedgewebview2",
+          "28772": "msedgewebview2",
+          "40520": "msedgewebview2",
+          "13036": "msedgewebview2",
+          "19948": "msedgewebview2",
+          "40132": "msedgewebview2",
+          "32388": "AeroBrowser",
+          "40164": "msedgewebview2",
+          "41296": "msedgewebview2",
+          "27640": "msedgewebview2",
+          "5552": "msedgewebview2"
+        }
+      }
+    },
+    {
+      "name": "full1",
+      "cpuSecondsFirst": 23.656,
+      "mode": "full",
+      "processes": 13,
+      "WS": 1310.96,
+      "Private": 790.61,
+      "cpu": 2.769,
+      "elapsedMs": 7688,
+      "tabs": [
+        {
+          "seen": 51,
+          "blocked": 8,
+          "network": 38,
+          "load_ms": 2662,
+          "status": 200,
+          "css_rules": 1097
+        },
+        {
+          "seen": 98,
+          "blocked": 11,
+          "network": 81,
+          "load_ms": 3053,
+          "status": 200,
+          "css_rules": 1066
+        },
+        {
+          "seen": 273,
+          "blocked": 13,
+          "network": 219,
+          "load_ms": 15053,
+          "status": 200,
+          "css_rules": 1067
+        }
+      ],
+      "first": {
+        "Time": 1798321161506,
+        "Count": 12,
+        "WS": 1163.11,
+        "Private": 705.27,
+        "Cpu": {
+          "25268": 0.921875,
+          "22240": 8.5625,
+          "26552": 0.125,
+          "35816": 0.046875,
+          "39100": 1.375,
+          "14444": 1.578125,
+          "1208": 0.328125,
+          "24424": 0.34375,
+          "3948": 0.90625,
+          "40972": 1.484375,
+          "28604": 4.875,
+          "41140": 3.109375
+        },
+        "Names": {
+          "22240": "msedgewebview2",
+          "25268": "msedgewebview2",
+          "35816": "msedgewebview2",
+          "26552": "msedgewebview2",
+          "14444": "msedgewebview2",
+          "39100": "msedgewebview2",
+          "24424": "msedgewebview2",
+          "3948": "AeroBrowser",
+          "40972": "msedgewebview2",
+          "28604": "msedgewebview2",
+          "41140": "msedgewebview2",
+          "1208": "msedgewebview2"
+        }
+      },
+      "last": {
+        "Time": 1798321169194,
+        "Count": 13,
+        "WS": 1310.96,
+        "Private": 790.61,
+        "Cpu": {
+          "35816": 0.046875,
+          "39100": 2.84375,
+          "22240": 8.59375,
+          "1208": 1.890625,
+          "24424": 0.359375,
+          "28604": 5.078125,
+          "14444": 1.578125,
+          "26552": 0.125,
+          "41140": 3.125,
+          "3948": 0.90625,
+          "40972": 1.484375,
+          "39332": 0.078125,
+          "25268": 0.953125
+        },
+        "Names": {
+          "35816": "msedgewebview2",
+          "39100": "msedgewebview2",
+          "22240": "msedgewebview2",
+          "1208": "msedgewebview2",
+          "24424": "msedgewebview2",
+          "28604": "msedgewebview2",
+          "14444": "msedgewebview2",
+          "26552": "msedgewebview2",
+          "41140": "msedgewebview2",
+          "3948": "AeroBrowser",
+          "40972": "msedgewebview2",
+          "39332": "msedgewebview2",
+          "25268": "msedgewebview2"
+        }
+      }
+    },
+    {
+      "name": "full2",
+      "cpuSecondsFirst": 24.594,
+      "mode": "full",
+      "processes": 14,
+      "WS": 1298.79,
+      "Private": 749.68,
+      "cpu": 0.0,
+      "elapsedMs": 7466,
+      "tabs": [
+        {
+          "seen": 51,
+          "blocked": 8,
+          "network": 38,
+          "load_ms": 2452,
+          "status": 200,
+          "css_rules": 1097
+        },
+        {
+          "seen": 98,
+          "blocked": 11,
+          "network": 81,
+          "load_ms": 2613,
+          "status": 200,
+          "css_rules": 1066
+        },
+        {
+          "seen": 272,
+          "blocked": 16,
+          "network": 217,
+          "load_ms": 8931,
+          "status": 200,
+          "css_rules": 1067
+        }
+      ],
+      "first": {
+        "Time": 1798321188178,
+        "Count": 15,
+        "WS": 1392.89,
+        "Private": 836.56,
+        "Cpu": {
+          "12156": 1.796875,
+          "38052": 0.171875,
+          "2244": 2.78125,
+          "38064": 7.828125,
+          "2208": 1.546875,
+          "21220": 0.875,
+          "41744": 2.703125,
+          "16640": 1.421875,
+          "3864": 0.09375,
+          "9492": 0.25,
+          "40880": 0.046875,
+          "26464": 0.34375,
+          "21488": 0.0625,
+          "3180": 4.1875,
+          "8956": 0.484375
+        },
+        "Names": {
+          "12156": "msedgewebview2",
+          "38052": "msedgewebview2",
+          "2244": "msedgewebview2",
+          "38064": "msedgewebview2",
+          "2208": "msedgewebview2",
+          "21488": "msedgewebview2",
+          "41744": "msedgewebview2",
+          "21220": "AeroBrowser",
+          "16640": "msedgewebview2",
+          "3864": "msedgewebview2",
+          "9492": "msedgewebview2",
+          "40880": "msedgewebview2",
+          "26464": "msedgewebview2",
+          "3180": "msedgewebview2",
+          "8956": "msedgewebview2"
+        }
+      },
+      "last": {
+        "Time": 1798321195644,
+        "Count": 14,
+        "WS": 1298.79,
+        "Private": 749.68,
+        "Cpu": {
+          "12156": 1.796875,
+          "2244": 2.78125,
+          "38064": 7.828125,
+          "2208": 1.546875,
+          "21220": 0.875,
+          "41744": 2.703125,
+          "16640": 1.421875,
+          "3864": 0.09375,
+          "9492": 0.25,
+          "40880": 0.046875,
+          "26464": 0.34375,
+          "21488": 0.0625,
+          "3180": 4.1875,
+          "8956": 0.484375
+        },
+        "Names": {
+          "12156": "msedgewebview2",
+          "2244": "msedgewebview2",
+          "38064": "msedgewebview2",
+          "2208": "msedgewebview2",
+          "21488": "msedgewebview2",
+          "41744": "msedgewebview2",
+          "21220": "AeroBrowser",
+          "16640": "msedgewebview2",
+          "3864": "msedgewebview2",
+          "9492": "msedgewebview2",
+          "40880": "msedgewebview2",
+          "26464": "msedgewebview2",
+          "3180": "msedgewebview2",
+          "8956": "msedgewebview2"
+        }
+      }
+    },
+    {
+      "name": "network2",
+      "cpuSecondsFirst": 24.328,
+      "mode": "network",
+      "processes": 13,
+      "WS": 1261.97,
+      "Private": 744.98,
+      "cpu": 0.843,
+      "elapsedMs": 7644,
+      "tabs": [
+        {
+          "seen": 49,
+          "blocked": 8,
+          "network": 36,
+          "load_ms": 2616,
+          "status": 200,
+          "css_rules": 0
+        },
+        {
+          "seen": 98,
+          "blocked": 11,
+          "network": 81,
+          "load_ms": 2886,
+          "status": 200,
+          "css_rules": 0
+        },
+        {
+          "seen": 280,
+          "blocked": 21,
+          "network": 218,
+          "load_ms": 11143,
+          "status": 200,
+          "css_rules": 0
+        }
+      ],
+      "first": {
+        "Time": 1798321214994,
+        "Count": 14,
+        "WS": 1350.03,
+        "Private": 831.11,
+        "Cpu": {
+          "11452": 0.046875,
+          "38248": 7.078125,
+          "39584": 0.453125,
+          "12612": 1.0,
+          "14776": 1.375,
+          "40988": 2.984375,
+          "34268": 0.140625,
+          "11728": 0.1875,
+          "30244": 0.9375,
+          "904": 0.765625,
+          "8848": 5.28125,
+          "17036": 1.5,
+          "10828": 0.0625,
+          "41972": 2.515625
+        },
+        "Names": {
+          "11452": "msedgewebview2",
+          "38248": "msedgewebview2",
+          "34268": "msedgewebview2",
+          "39584": "msedgewebview2",
+          "12612": "AeroBrowser",
+          "14776": "msedgewebview2",
+          "40988": "msedgewebview2",
+          "41972": "msedgewebview2",
+          "11728": "msedgewebview2",
+          "904": "msedgewebview2",
+          "8848": "msedgewebview2",
+          "17036": "msedgewebview2",
+          "10828": "msedgewebview2",
+          "30244": "msedgewebview2"
+        }
+      },
+      "last": {
+        "Time": 1798321222638,
+        "Count": 13,
+        "WS": 1261.97,
+        "Private": 744.98,
+        "Cpu": {
+          "11452": 0.0625,
+          "38248": 7.09375,
+          "39584": 0.453125,
+          "12612": 1.0,
+          "14776": 1.40625,
+          "40988": 3.0,
+          "11728": 0.1875,
+          "30244": 1.765625,
+          "904": 0.765625,
+          "8848": 5.390625,
+          "17036": 1.5,
+          "10828": 0.0625,
+          "41972": 2.53125
+        },
+        "Names": {
+          "11452": "msedgewebview2",
+          "38248": "msedgewebview2",
+          "40988": "msedgewebview2",
+          "39584": "msedgewebview2",
+          "12612": "AeroBrowser",
+          "14776": "msedgewebview2",
+          "41972": "msedgewebview2",
+          "11728": "msedgewebview2",
+          "904": "msedgewebview2",
+          "8848": "msedgewebview2",
+          "17036": "msedgewebview2",
+          "10828": "msedgewebview2",
+          "30244": "msedgewebview2"
+        }
+      }
+    },
+    {
+      "name": "off2",
+      "cpuSecondsFirst": 26.312,
+      "mode": "off",
+      "processes": 13,
+      "WS": 1332.8,
+      "Private": 821.24,
+      "cpu": 0.092,
+      "elapsedMs": 7435,
+      "tabs": [
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 75,
+          "load_ms": 3690,
+          "status": 200,
+          "css_rules": 0
+        },
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 93,
+          "load_ms": 3126,
+          "status": 200,
+          "css_rules": 0
+        },
+        {
+          "seen": 0,
+          "blocked": 0,
+          "network": 230,
+          "load_ms": 11051,
+          "status": 200,
+          "css_rules": 0
+        }
+      ],
+      "first": {
+        "Time": 1798321241476,
+        "Count": 14,
+        "WS": 1436.65,
+        "Private": 919.82,
+        "Cpu": {
+          "38920": 3.078125,
+          "39668": 0.640625,
+          "39032": 0.390625,
+          "22380": 6.546875,
+          "41336": 1.5625,
+          "39272": 1.875,
+          "13076": 0.125,
+          "40768": 0.21875,
+          "5080": 5.0,
+          "28604": 0.15625,
+          "26244": 3.828125,
+          "7472": 0.265625,
+          "20820": 2.609375,
+          "41388": 0.015625
+        },
+        "Names": {
+          "38920": "msedgewebview2",
+          "39668": "AeroBrowser",
+          "39032": "msedgewebview2",
+          "22380": "msedgewebview2",
+          "28604": "msedgewebview2",
+          "39272": "msedgewebview2",
+          "13076": "msedgewebview2",
+          "40768": "msedgewebview2",
+          "41336": "msedgewebview2",
+          "5080": "msedgewebview2",
+          "26244": "msedgewebview2",
+          "7472": "msedgewebview2",
+          "20820": "msedgewebview2",
+          "41388": "msedgewebview2"
+        }
+      },
+      "last": {
+        "Time": 1798321248911,
+        "Count": 13,
+        "WS": 1332.8,
+        "Private": 821.24,
+        "Cpu": {
+          "38920": 3.09375,
+          "39668": 0.640625,
+          "39032": 0.40625,
+          "22380": 6.5625,
+          "41336": 1.5625,
+          "39272": 1.875,
+          "13076": 0.125,
+          "40768": 0.21875,
+          "5080": 5.046875,
+          "28604": 0.15625,
+          "26244": 3.84375,
+          "20820": 2.609375,
+          "41388": 0.015625
+        },
+        "Names": {
+          "38920": "msedgewebview2",
+          "39668": "AeroBrowser",
+          "39032": "msedgewebview2",
+          "22380": "msedgewebview2",
+          "28604": "msedgewebview2",
+          "39272": "msedgewebview2",
+          "13076": "msedgewebview2",
+          "40768": "msedgewebview2",
+          "41336": "msedgewebview2",
+          "5080": "msedgewebview2",
+          "26244": "msedgewebview2",
+          "20820": "msedgewebview2",
+          "41388": "msedgewebview2"
+        }
+      }
+    }
+  ]
+}

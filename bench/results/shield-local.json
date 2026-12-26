@@ -1,0 +1,104 @@
+{
+  "sha256": "A722C15D5FB3B65914C5C0E051731C30A676B3F194AFD1898532E930D498EF8F",
+  "cases": [
+    {
+      "mode": "off",
+      "stats": {
+        "seen": 0,
+        "blocked": 0,
+        "network": 9,
+        "load_ms": 89,
+        "status": 200
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/bottomads.js",
+        "/banner_ads/banner.png",
+        "/track.gif",
+        "/normal.png",
+        "/submit",
+        "/ok",
+        "/favicon.ico"
+      ]
+    },
+    {
+      "mode": "on",
+      "stats": {
+        "seen": 9,
+        "blocked": 3,
+        "network": 6,
+        "load_ms": 108,
+        "status": 200
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/normal.png",
+        "/submit",
+        "/ok",
+        "/favicon.ico"
+      ]
+    },
+    {
+      "mode": "exception",
+      "stats": {
+        "seen": 9,
+        "blocked": 0,
+        "network": 9,
+        "load_ms": 100,
+        "status": 200
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/bottomads.js",
+        "/banner_ads/banner.png",
+        "/track.gif",
+        "/normal.png",
+        "/ok",
+        "/submit",
+        "/favicon.ico"
+      ]
+    },
+    {
+      "mode": "ads-only",
+      "stats": {
+        "seen": 9,
+        "blocked": 2,
+        "network": 7,
+        "load_ms": 135,
+        "status": 200
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/track.gif",
+        "/normal.png",
+        "/ok",
+        "/submit",
+        "/favicon.ico"
+      ]
+    },
+    {
+      "mode": "privacy-only",
+      "stats": {
+        "seen": 9,
+        "blocked": 1,
+        "network": 8,
+        "load_ms": 82,
+        "status": 200
+      },
+      "paths": [
+        "/test",
+        "/article.js",
+        "/bottomads.js",
+        "/banner_ads/banner.png",
+        "/normal.png",
+        "/ok",
+        "/submit",
+        "/favicon.ico"
+      ]
+    }
+  ]
+}

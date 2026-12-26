@@ -1,0 +1,469 @@
+#![windows_subsystem = "windows"]
+mod commands;
+mod editor;
+mod groups;
+mod passwords;
+mod session;
+#[cfg(test)]
+mod session_tests;
+use groups::{Groups, Page, Session, Target};
+mod downloads;
+mod engine;
+mod favicon;
+mod profiles;
+mod resources;
+mod settings;
+mod shield;
+mod storage;
+mod tabs;
+mod ui;
+use commands::Cmd;
+use engine::View;
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+};
+use storage::{Entry, Store};
+use tabs::Tab;
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use windows::{
+    Win32::{
+        Foundation::*,
+        System::Com::*,
+        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    },
+    core::*,
+};
+
+type Job = Box<dyn FnOnce(&mut App) -> Result<()>>;
+thread_local! {
+ static QUEUE:RefCell<VecDeque<Job>>=const{RefCell::new(VecDeque::new())};
+ static WINDOW:Cell<HWND>=const{Cell::new(HWND(std::ptr::null_mut()))};
+}
+/// All callbacks run on the STA. Defer mutation until outside WebView and
+/// Win32 callbacks, including nested message loops from menus and dialogs.
+fn dispatch(job: impl FnOnce(&mut App) -> Result<()> + 'static) {
+    QUEUE.with_borrow_mut(|q| q.push_back(Box::new(job)));
+    let h = WINDOW.get();
+    if !h.is_invalid() {
+        unsafe {
+            let _ = PostMessageW(Some(h), ui::WAKE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+struct App {
+    shield: shield::Shield,
+    ui: ui::Ui,
+    store: Store,
+    tabs: Vec<Tab>,
+    active: usize,
+    next_id: u64,
+    groups: Groups,
+    env: Option<ICoreWebView2Environment>,
+    engine_path: Option<std::path::PathBuf>,
+    bench_tabs: Vec<(u64, String)>,
+    eager: bool,
+    clear_pending: bool,
+    exiting: bool,
+}
+impl App {
+    fn view(&self) -> Option<&View> {
+        self.tabs[self.active].view.as_ref()
+    }
+    fn find(&mut self, id: u64) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|t| t.id == id)
+    }
+    fn save(&self) {
+        unsafe {
+            let _ = KillTimer(Some(self.ui.h), 3);
+        }
+        self.store
+            .save(Session::capture(&self.tabs, self.active, &self.groups))
+    }
+    // A redirect and its source/title/zoom callbacks often arrive together.
+    fn save_later(&self) {
+        if unsafe { SetTimer(Some(self.ui.h), 3, 350, None) } == 0 {
+            self.save()
+        }
+    }
+    fn source(&mut self, id: u64, url: String) {
+        let current = self.tabs[self.active].id == id;
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            t.url = url.clone();
+            t.lookup_icon(&self.store);
+            if current && unsafe { GetFocus() } != self.ui.edit {
+                self.ui.address(&url)
+            }
+            self.save_later();
+        }
+    }
+    fn ensure(&mut self, i: usize) -> Result<()> {
+        let t = &mut self.tabs[i];
+        if !t.url.is_empty()
+            && let Some(path) = &self.engine_path
+        {
+            engine::start(path)?;
+            self.engine_path = None;
+        }
+        if let Some(env) = &self.env
+            && t.view.is_none()
+            && !self.shield.pending
+            && !t.creating
+            && !t.url.is_empty()
+        {
+            engine::create(env, self.ui.h, t.id)?;
+            t.creating = true;
+        }
+        Ok(())
+    }
+    fn select(&mut self, i: usize) -> Result<()> {
+        self.restore_icons();
+        self.ui.scroll = None;
+        if i != self.active {
+            let old = &mut self.tabs[self.active];
+            if let Some(v) = &old.view {
+                unsafe {
+                    v.ctrl.SetIsVisible(false)?;
+                }
+            }
+            old.reset();
+            self.active = i;
+        }
+        let t = &mut self.tabs[i];
+        t.reset();
+        self.ui.address(&t.url);
+        if t.url.is_empty() {
+            self.ui.focus()
+        } else {
+            unsafe {
+                let _ = SetFocus(Some(self.ui.h));
+            }
+            self.ui.focus_requested = true;
+        }
+        self.ensure(i)?;
+        if self.tabs[i].style_dirty {
+            self.apply_style(self.tabs[i].id);
+        }
+        self.layout();
+        self.save();
+        Ok(())
+    }
+    fn open(&mut self, e: Entry) -> Result<()> {
+        if !e.0.is_empty() && !settings::allowed(&e.0) {
+            return Ok(());
+        }
+        self.tabs.push(Tab::new(self.next_id, e));
+        self.next_id += 1;
+        self.select(self.tabs.len() - 1)
+    }
+    fn close(&mut self, id: u64) -> Result<()> {
+        let Some(i) = self.tabs.iter().position(|t| t.id == id) else {
+            return Ok(());
+        };
+        if self.tabs.len() == 1 {
+            return self.quit();
+        }
+        if self.tabs[i]
+            .view
+            .as_ref()
+            .is_some_and(|v| v.downloads.iter().any(downloads::Download::active))
+            && !self.confirm("Закрыть вкладку с активной загрузкой?")
+        {
+            return Ok(());
+        }
+        let selected = i == self.active;
+        self.groups.remember(&self.tabs, i);
+        self.tabs.remove(i);
+        self.groups.prune(&self.tabs);
+        if i < self.active {
+            self.active -= 1;
+        }
+        if selected {
+            self.active = self.active.min(self.tabs.len() - 1);
+            self.select(self.active)?;
+        } else {
+            self.save()
+        }
+        Ok(())
+    }
+    fn move_tab(&mut self, id: u64, target: Target) {
+        let selected = self.tabs[self.active].id;
+        self.groups.move_tab(&mut self.tabs, id, target);
+        self.active = self.tabs.iter().position(|t| t.id == selected).unwrap();
+        self.save();
+    }
+    fn reopen(&mut self) -> Result<()> {
+        let selected = self.tabs[self.active].id;
+        if let Some(i) = self.groups.reopen(&mut self.tabs, self.next_id) {
+            self.next_id += 1;
+            self.active = self.tabs.iter().position(|t| t.id == selected).unwrap();
+            self.select(i)?;
+        }
+        Ok(())
+    }
+    fn archive_group(&mut self, id: i64) -> Result<()> {
+        let selected = self.tabs[self.active].id;
+        if !self.confirm("Сохранить адреса и закрыть группу? Черновики, содержимое форм и текущие загрузки могут быть потеряны."){return Ok(())}
+        if let Some(pos) = self.groups.archive(&mut self.tabs, id, self.active) {
+            if self.tabs.is_empty() {
+                self.tabs.push(Tab::new(self.next_id, Entry::default()));
+                self.next_id += 1;
+            }
+            if let Some(i) = self.tabs.iter().position(|t| t.id == selected) {
+                self.active = i;
+                self.save()
+            } else {
+                self.active = pos.min(self.tabs.len() - 1);
+                self.select(self.active)?;
+            }
+        }
+        Ok(())
+    }
+    fn restore_group(&mut self, id: i64) -> Result<()> {
+        let selected = self.tabs[self.active].id;
+        if let Some(i) = self.groups.restore(&mut self.tabs, id, &mut self.next_id) {
+            self.active = self.tabs.iter().position(|t| t.id == selected).unwrap();
+            self.select(i)?;
+        }
+        Ok(())
+    }
+    fn navigate(&mut self, url: String) -> Result<()> {
+        if !settings::allowed(&url) {
+            return Ok(());
+        }
+        let t = &mut self.tabs[self.active];
+        self.ui.address(&url);
+        unsafe {
+            let _ = SetFocus(Some(self.ui.h));
+        }
+        self.ui.focus_requested = true;
+        if let Some(v) = &t.view {
+            unsafe {
+                v.web.Navigate(&HSTRING::from(url))?;
+            }
+        } else {
+            t.url = url;
+            t.lookup_icon(&self.store);
+            t.title.clear();
+            self.ensure(self.active)?;
+        }
+        self.layout();
+        Ok(())
+    }
+    fn confirm(&self, s: &str) -> bool {
+        unsafe {
+            MessageBoxW(
+                Some(self.ui.h),
+                &HSTRING::from(s),
+                w!("AeroBrowser"),
+                MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+            ) == IDYES
+        }
+    }
+    fn quit(&mut self) -> Result<()> {
+        if self.tabs.iter().any(|t| {
+            t.view
+                .as_ref()
+                .is_some_and(|v| v.downloads.iter().any(downloads::Download::active))
+        }) && !self.confirm("Завершить работу во время загрузки файлов?")
+        {
+            return Ok(());
+        }
+        self.exiting = true;
+        self.save();
+        if self.shield.shared.measure
+            && let Some(dir) = std::env::var_os("AEROBROWSER_DATA")
+        {
+            for tab in &self.tabs {
+                tab.traffic.record(std::path::Path::new(&dir), tab.id);
+            }
+        }
+        self.tabs.clear();
+        self.env.take();
+        unsafe { DestroyWindow(self.ui.h) }
+    }
+    fn process(&mut self, msg: &MSG) -> Result<()> {
+        unsafe {
+            if msg.hwnd == self.ui.h && msg.message == WM_TIMER && msg.wParam.0 == 3 {
+                self.save();
+                return Ok(());
+            }
+            if msg.hwnd == self.ui.h && msg.message == WM_TIMER && msg.wParam.0 == 2 {
+                let _ = KillTimer(Some(self.ui.h), 2);
+                for (id, url) in std::mem::take(&mut self.bench_tabs).into_iter().rev() {
+                    if self.tabs.len() > 1 && self.tabs.iter().any(|t| t.id == id && t.url == url) {
+                        self.close(id)?;
+                    }
+                }
+                self.paint();
+                return Ok(());
+            }
+            if msg.message == ui::DB_ERROR {
+                error("Сбой записи SQLite. Проверьте доступ и свободное место в папке профиля.");
+                return Ok(());
+            }
+            if msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
+                let k = msg.wParam.0 as u32;
+                if let Some(cmd) = ui::shortcut(k) {
+                    return self.command(cmd);
+                }
+                if msg.hwnd == self.ui.edit {
+                    if k == 13 {
+                        if let Some(url) = self.store.data.settings.resolve(&self.ui.input()) {
+                            self.navigate(url)?
+                        }
+                        return Ok(());
+                    }
+                    if k == 27 {
+                        self.ui.address(&self.tabs[self.active].url);
+                        return Ok(());
+                    }
+                }
+            }
+            if msg.message != ui::WAKE {
+                let _ = TranslateMessage(msg);
+                DispatchMessageW(msg);
+            }
+        }
+        Ok(())
+    }
+}
+fn error(msg: &str) {
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(msg),
+            w!("AeroBrowser"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let dir = profiles::directory()?;
+    let _lock = profiles::lock(&dir)?;
+    let ui = ui::Ui::create()?;
+    WINDOW.set(ui.h);
+    let handle = ui.h.0 as usize;
+    let mut store = Store::open(&dir.join("browser.sqlite3"), handle, move |_| unsafe {
+        let _ = PostMessageW(Some(HWND(handle as _)), ui::DB_ERROR, WPARAM(0), LPARAM(0));
+    })?;
+    let mut session = std::mem::take(&mut store.data.session);
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut entries: Vec<Page> = args
+        .iter()
+        .filter(|s| settings::allowed(s))
+        .map(|u| Page::new((u.clone(), String::new())))
+        .collect();
+    let eager = !entries.is_empty();
+    if eager {
+        // Preserve the previous session when opening command-line links.
+        session.active = session.tabs.len();
+        if let Some(name) = args
+            .iter()
+            .find_map(|s| s.strip_prefix("--group="))
+            .filter(|n| !n.trim().is_empty())
+        {
+            let g = session.groups.create(name.chars().take(48).collect(), 0);
+            session.groups.open.last_mut().unwrap().collapsed =
+                args.iter().any(|a| a == "--collapsed");
+            for page in &mut entries {
+                page.group = Some(g)
+            }
+        }
+        session.tabs.append(&mut entries);
+    }
+    if session.tabs.is_empty() {
+        session.tabs.push(Page::new(Entry::default()))
+    }
+    let active = session.active.min(session.tabs.len() - 1);
+    let tabs: Vec<Tab> = session
+        .tabs
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| Tab::restore(i as u64, p))
+        .collect();
+    let shield = shield::Shield::new(&dir, handle, store.data.protection.clone());
+    let mut app = App {
+        shield,
+        ui,
+        store,
+        next_id: tabs.len() as u64,
+        tabs,
+        active,
+        groups: session.groups,
+        env: None,
+        engine_path: Some(dir.join("WebView2")),
+        bench_tabs: vec![],
+        eager,
+        clear_pending: false,
+        exiting: false,
+    };
+    app.ui.theme(app.store.data.settings.dark);
+    unsafe {
+        let _ = ShowWindow(app.ui.h, SW_SHOW);
+    }
+    app.select(active)?;
+    // Isolated benchmark only. No page messages, scripting interface or remote port.
+    if eager
+        && std::env::var_os("AEROBROWSER_DATA").is_some()
+        && let Ok(ms) = std::env::var("AEROBROWSER_BENCH_CLOSE_MS")
+            .unwrap_or_default()
+            .parse::<u32>()
+        && ms >= 15000
+        && app
+            .tabs
+            .iter()
+            .all(|t| t.url.starts_with("http://127.0.0.1:") && t.url.ends_with("?bench"))
+    {
+        app.bench_tabs = app
+            .tabs
+            .iter()
+            .skip(1)
+            .map(|t| (t.id, t.url.clone()))
+            .collect();
+        unsafe {
+            SetTimer(Some(app.ui.h), 2, ms, None);
+        }
+    }
+    let mut msg = MSG::default();
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
+        if app.exiting {
+            break;
+        }
+        if let Err(e) = app.process(&msg) {
+            error(&e.to_string())
+        }
+        let mut changed = false;
+        while !app.exiting {
+            let Some(job) = QUEUE.with_borrow_mut(VecDeque::pop_front) else {
+                break;
+            };
+            if let Err(e) = job(&mut app) {
+                error(&e.to_string())
+            }
+            changed = true;
+        }
+        if app.exiting {
+            break;
+        }
+        if changed || msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN {
+            app.schedule();
+            app.paint()
+        }
+    }
+    WINDOW.set(HWND::default());
+    QUEUE.with_borrow_mut(VecDeque::clear);
+    Ok(())
+}
+fn main() {
+    unsafe {
+        if let Err(e) = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() {
+            error(&e.to_string());
+            return;
+        }
+        if let Err(e) = run() {
+            error(&e.to_string())
+        }
+        CoUninitialize();
+    }
+}
