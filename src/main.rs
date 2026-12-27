@@ -400,7 +400,11 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     };
     app.ui.theme(app.store.data.settings.dark);
     unsafe {
-        let _ = ShowWindow(app.ui.h, SW_SHOW);
+        let _ = ShowWindow(app.ui.h, SW_SHOWMAXIMIZED);
+        // The launcher may override the first ShowWindow call via STARTUPINFO.
+        if !IsZoomed(app.ui.h).as_bool() {
+            let _ = ShowWindow(app.ui.h, SW_SHOWMAXIMIZED);
+        }
     }
     app.select(active)?;
     // Isolated benchmark only. No page messages, scripting interface or remote port.
