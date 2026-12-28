@@ -32,7 +32,7 @@ impl Drop for Icon {
     }
 }
 impl Icon {
-    fn from_pixels(pixels: &[u8]) -> Option<Self> {
+    pub(crate) fn from_pixels(pixels: &[u8]) -> Option<Self> {
         if pixels.len() != BYTES {
             return None;
         }
@@ -326,6 +326,19 @@ impl Worker {
             window,
         }
     }
+    pub fn lookup(&self, url: &str) -> Option<Vec<u8>> {
+        self.pixels(page_key(url)?)
+    }
+    fn pixels(&self, key: i64) -> Option<Vec<u8>> {
+        self.cache
+            .as_ref()?
+            .query_row(
+                "SELECT pixels FROM icons WHERE page=? AND length(pixels)=4096",
+                [key],
+                |r| r.get(0),
+            )
+            .ok()
+    }
     pub fn clear(&self) {
         if let Some(db) = &self.cache {
             let _ = db.execute("DELETE FROM icons", []);
@@ -335,14 +348,7 @@ impl Worker {
         let key = ticket.key;
         let fresh = !matches!(action, Action::Lookup);
         let pixels = match action {
-            Action::Lookup => self.cache.as_ref().and_then(|db| {
-                db.query_row(
-                    "SELECT pixels FROM icons WHERE page=? AND length(pixels)=4096",
-                    [key],
-                    |r| r.get(0),
-                )
-                .ok()
-            }),
+            Action::Lookup => self.pixels(key),
             Action::Remove => {
                 if let Some(db) = &self.cache {
                     let _ = db.execute("DELETE FROM icons WHERE page=?", [key]);

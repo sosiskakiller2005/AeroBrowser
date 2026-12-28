@@ -9,6 +9,15 @@ use windows::{
     },
     core::*,
 };
+#[path = "manager.rs"]
+pub mod manager;
+#[path = "suggest.rs"]
+pub mod suggest;
+use windows::Win32::UI::Controls::{
+    TOOLTIPS_CLASSW, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_DELTOOLW, TTM_SETMAXTIPWIDTH, TTS_ALWAYSTIP,
+    TTS_NOPREFIX, TTTOOLINFOW,
+};
+thread_local! {static SETTING:Cell<bool>=const{Cell::new(false)};}
 pub const RULES_READY: u32 = WM_APP + 13;
 pub const ICONS_READY: u32 = WM_APP + 12;
 const APP_ICON: PCWSTR = PCWSTR(101 as *const u16);
@@ -20,6 +29,7 @@ pub fn shortcut(key: u32) -> Option<Cmd> {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) < 0 };
     let shift = down(VK_SHIFT);
     Some(match (down(VK_CONTROL), key) {
+        (false, 27) if shift => Manager,
         (true, 84) if shift => Reopen,
         (true, 84) => New,
         (true, 87) => Close,
@@ -41,6 +51,17 @@ pub fn shortcut(key: u32) -> Option<Cmd> {
 unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
+            WM_COMMAND if l.0 != 0 && !SETTING.get() => {
+                let event = (w.0 >> 16) as u32;
+                if event == EN_CHANGE || event == EN_KILLFOCUS {
+                    dispatch(move |a| {
+                        if l.0 == a.ui.edit.0 as isize {
+                            a.input_changed(event == EN_CHANGE);
+                        }
+                        Ok(())
+                    });
+                }
+            }
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => {
                 let mut p = PAINTSTRUCT::default();
@@ -49,10 +70,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 dispatch(|_| Ok(()));
             }
             WM_SIZE => dispatch(|a| {
+                a.dismiss();
                 a.layout();
                 Ok(())
             }),
             WM_MOVE => dispatch(|a| {
+                a.dismiss();
                 if let Some(v) = a.view() {
                     let _ = v.ctrl.NotifyParentWindowPositionChanged();
                 }
@@ -134,6 +157,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let d = (w.0 >> 16) as i16;
                 dispatch(move |app| {
                     if pt.y >= 0 && pt.y < app.ui.px(42) {
+                        if pt.x < app.ui.px(app.ui.pin_width + 8)
+                            && crate::groups::pinned(&app.tabs) > (app.ui.pin_width / 40) as usize
+                        {
+                            app.ui.pin_start =
+                                app.ui
+                                    .pin_start
+                                    .saturating_add_signed(if d > 0 { -1 } else { 1 });
+                            app.ui.scroll = Some(app.ui.start);
+                            return Ok(());
+                        }
                         let start = app.ui.start;
                         app.ui.scroll = Some(if d > 0 {
                             start.saturating_sub(1)
@@ -147,7 +180,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             WM_TIMER if w.0 == 1 => {
                 let _ = KillTimer(Some(h), 1);
                 dispatch(|a| {
-                    a.manage();
+                    a.manage(None);
                     Ok(())
                 })
             }
@@ -184,6 +217,10 @@ pub struct Ui {
     dpi: i32,
     pub(crate) font: HFONT,
     drag: Option<Drag>,
+    tip: HWND,
+    tools: Vec<(RECT, HSTRING)>,
+    pin_start: usize,
+    pin_width: i32,
     start: usize,
     pub scroll: Option<usize>,
     pub hits: Vec<(RECT, Cmd)>,
@@ -197,6 +234,39 @@ impl Drop for Ui {
     }
 }
 impl Ui {
+    fn tooltips(&mut self, tools: Vec<(RECT, HSTRING)>) {
+        if self.tip.is_invalid() || self.tools == tools {
+            return;
+        }
+        unsafe {
+            let send = |msg, id, rect, text: &HSTRING| {
+                let info = TTTOOLINFOW {
+                    // TTTOOLINFO_V2_SIZE works with both system and manifest v6 controls.
+                    cbSize: std::mem::offset_of!(TTTOOLINFOW, lpReserved) as _,
+                    uFlags: TTF_SUBCLASS,
+                    hwnd: self.h,
+                    uId: id,
+                    rect,
+                    lpszText: PWSTR(text.as_ptr() as _),
+                    ..Default::default()
+                };
+                SendMessageW(self.tip, msg, None, Some(LPARAM(&info as *const _ as _)));
+            };
+            for (i, (r, t)) in self.tools.iter().enumerate() {
+                send(TTM_DELTOOLW, i + 1, *r, t)
+            }
+            SendMessageW(
+                self.tip,
+                TTM_SETMAXTIPWIDTH,
+                None,
+                Some(LPARAM(self.px(450) as _)),
+            );
+            for (i, (r, t)) in tools.iter().enumerate() {
+                send(TTM_ADDTOOLW, i + 1, *r, t)
+            }
+            self.tools = tools;
+        }
+    }
     fn hit(&self, x: i32, y: i32) -> Option<(RECT, Cmd)> {
         self.hits
             .iter()
@@ -269,7 +339,33 @@ impl Ui {
                 Some(inst),
                 None,
             )?;
+            use windows::Win32::UI::Controls::{
+                ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+            };
+            let _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+                dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+                dwICC: ICC_BAR_CLASSES,
+            });
+            let tip = CreateWindowExW(
+                WS_EX_TOPMOST,
+                TOOLTIPS_CLASSW,
+                None,
+                WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX),
+                0,
+                0,
+                0,
+                0,
+                Some(h),
+                None,
+                Some(inst),
+                None,
+            )
+            .unwrap_or_default();
             let mut ui = Self {
+                tip,
+                tools: vec![],
+                pin_start: 0,
+                pin_width: 0,
                 h,
                 edit,
                 icons: [None, None],
@@ -350,7 +446,9 @@ impl Ui {
     }
     pub fn address(&self, text: &str) {
         unsafe {
+            SETTING.set(true);
             let _ = SetWindowTextW(self.edit, &HSTRING::from(text));
+            SETTING.set(false);
         }
     }
     pub fn input(&self) -> String {
@@ -624,15 +722,29 @@ impl App {
                 }
                 strip.push((i, None));
             }
-            let count = strip.len();
-            let visible = count.min(((w - 90) / 115).max(1) as usize);
+            let pins = crate::groups::pinned(&self.tabs);
+            let count = strip.len() - pins;
+            let shown = pins.min(((w - 90 - if count > 0 { 115 } else { 0 }) / 40).max(1) as usize);
+            let pin_width = 40 * shown as i32;
+            self.ui.pin_width = pin_width;
+            let available = w - 90 - pin_width;
+            let visible = count.min((available / 115).max(1) as usize);
             let start = self
                 .ui
                 .scroll
-                .unwrap_or_else(|| (selected_slot + 1).saturating_sub(visible))
+                .unwrap_or_else(|| (selected_slot + 1).saturating_sub(pins + visible))
                 .min(count - visible);
             self.ui.start = start;
-            let tw = ((w - 90) / visible as i32).min(225);
+            if self.ui.scroll.is_none() && self.active < pins {
+                self.ui.pin_start = self
+                    .ui
+                    .pin_start
+                    .clamp((self.active + 1).saturating_sub(shown), self.active);
+            }
+            let first = self.ui.pin_start.min(pins - shown);
+            self.ui.pin_start = first;
+            let tw = (available / visible.max(1) as i32).min(225);
+            let mut tools = Vec::with_capacity(shown);
             let color = |group: &crate::groups::Group| {
                 let (_, light, dark) = crate::groups::COLORS[group.color];
                 rgb(if self.store.data.settings.dark {
@@ -641,8 +753,18 @@ impl App {
                     light
                 })
             };
-            for (j, (index, header)) in strip.into_iter().enumerate().skip(start).take(visible) {
-                let x = 8 + (j - start) as i32 * tw;
+            for (j, (index, header)) in strip[first..first + shown]
+                .iter()
+                .chain(&strip[pins + start..pins + start + visible])
+                .copied()
+                .enumerate()
+            {
+                let x = 8 + if j < shown {
+                    40 * j as i32
+                } else {
+                    pin_width + (j - shown) as i32 * tw
+                };
+                let tw = if j < shown { 40 } else { tw };
                 let tab = &self.tabs[index];
                 if let Some(g) = header {
                     let pill = rect(x + 3, 10, tw - 9, 28);
@@ -704,6 +826,10 @@ impl App {
                 }) {
                     c.text(rect(x + 6, 7, 24, 34), "\u{e774}", p.sub, 16, 400, false);
                 }
+                if tab.pin.is_some() {
+                    tools.push((c.scaled(area), HSTRING::from(tab.label())));
+                    continue;
+                }
                 let glyph = if tab.protected {
                     "\u{e718}"
                 } else if tab.loading {
@@ -746,7 +872,7 @@ impl App {
             if let Some((_, x)) = self.ui.drag.as_ref().and_then(|d| d.target) {
                 c.fill(rect(x * 96 / self.ui.dpi - 1, 5, 3, 36), p.accent, 1);
             }
-            let plus = rect(12 + tw * visible as i32, 6, 34, 36);
+            let plus = rect(12 + pin_width + tw * visible as i32, 6, 34, 36);
             c.text(plus, "\u{e710}", p.text, 15, 400, false);
             hit(plus, New);
             let list = rect(w - 42, 6, 34, 36);
@@ -852,6 +978,7 @@ impl App {
                     );
                 }
             }
+            self.ui.tooltips(tools);
             let _ = BitBlt(screen, 0, 0, r.right, height, Some(dc), 0, 0, SRCCOPY);
             SelectObject(dc, old);
             let _ = DeleteObject(bm.into());
@@ -861,3 +988,123 @@ impl App {
     }
 }
 use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC;
+const REDRAW: u32 = WM_APP + 21;
+unsafe extern "system" fn panel_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_MOUSEACTIVATE if GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0 => {
+                return LRESULT(MA_NOACTIVATE as _);
+            }
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                BeginPaint(h, &mut ps);
+                let _ = EndPaint(h, &ps);
+                let _ = PostMessageW(Some(h), REDRAW, WPARAM(0), LPARAM(0));
+            }
+            WM_SIZE => {
+                let _ = InvalidateRect(Some(h), None, false);
+            }
+            WM_CLOSE => dispatch(move |a| {
+                if a.manager.as_ref().is_some_and(|m| m.h == h) {
+                    a.close_manager()
+                } else {
+                    a.dismiss()
+                }
+                Ok(())
+            }),
+            WM_GETMINMAXINFO => {
+                if GetWindowLongW(h, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 {
+                    let dpi = GetDpiForWindow(h) as i32;
+                    (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT {
+                        x: 630 * dpi / 96,
+                        y: 420 * dpi / 96,
+                    };
+                }
+            }
+            WM_DPICHANGED => {
+                let r = *(l.0 as *const RECT);
+                let _ = SetWindowPos(
+                    h,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOACTIVATE | SWP_NOZORDER,
+                );
+            }
+            _ => return DefWindowProcW(h, msg, w, l),
+        }
+        LRESULT(0)
+    }
+}
+fn panel(owner: HWND, title: PCWSTR, popup: bool) -> Result<HWND> {
+    unsafe {
+        let name = w!("AeroBrowser.Panel");
+        let inst = GetModuleHandleW(None)?.into();
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(panel_proc),
+            hInstance: inst,
+            lpszClassName: name,
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hIcon: LoadIconW(Some(inst), APP_ICON)?,
+            ..Default::default()
+        });
+        let dpi = GetDpiForWindow(owner) as i32;
+        let (ex, style) = if popup {
+            (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, WS_POPUP | WS_BORDER)
+        } else {
+            (WINDOW_EX_STYLE::default(), WS_OVERLAPPEDWINDOW)
+        };
+        let mut r = RECT::default();
+        GetWindowRect(owner, &mut r)?;
+        let w = (820 * dpi / 96).min(r.right - r.left);
+        let h = (640 * dpi / 96).min(r.bottom - r.top);
+        CreateWindowExW(
+            ex,
+            name,
+            title,
+            style,
+            (r.left + r.right - w) / 2,
+            (r.top + r.bottom - h) / 2,
+            w,
+            h,
+            Some(owner),
+            None,
+            Some(inst),
+            None,
+        )
+    }
+}
+fn draw_panel(h: HWND, paint: impl FnOnce(&Canvas, &Palette, i32, i32)) {
+    unsafe {
+        let mut r = RECT::default();
+        if !IsWindowVisible(h).as_bool()
+            || IsIconic(h).as_bool()
+            || GetClientRect(h, &mut r).is_err()
+            || r.right == 0
+            || r.bottom == 0
+        {
+            return;
+        }
+        let screen = GetDC(Some(h));
+        let dc = CreateCompatibleDC(Some(screen));
+        let bm = CreateCompatibleBitmap(screen, r.right, r.bottom);
+        let old = SelectObject(dc, bm.into());
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        SelectObject(dc, GetStockObject(DC_BRUSH));
+        SetBkMode(dc, TRANSPARENT);
+        let dpi = GetDpiForWindow(h) as i32;
+        let c = Canvas { dc, dpi };
+        let p = Palette::new(DARK.get());
+        let (w, hgt) = (r.right * 96 / dpi, r.bottom * 96 / dpi);
+        c.fill(rect(0, 0, w + 2, hgt + 2), p.bar, 0);
+        paint(&c, &p, w, hgt);
+        let _ = BitBlt(screen, 0, 0, r.right, r.bottom, Some(dc), 0, 0, SRCCOPY);
+        SelectObject(dc, old);
+        let _ = DeleteObject(bm.into());
+        let _ = DeleteDC(dc);
+        ReleaseDC(Some(h), screen);
+    }
+}

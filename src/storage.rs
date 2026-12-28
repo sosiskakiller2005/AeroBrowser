@@ -1,5 +1,8 @@
-use crate::favicon;
 use crate::settings::{ENGINES, Settings};
+use crate::{
+    favicon,
+    ui::suggest::{Query, Reply},
+};
 use crate::{groups::Session, session};
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use std::{
@@ -50,6 +53,7 @@ pub struct Data {
     pub session: Session,
 }
 enum Work {
+    Search(Query),
     Database(Write),
     Icon(favicon::Request),
 }
@@ -133,6 +137,7 @@ fn write(db: &mut Connection, cmd: Write) -> Result<()> {
 }
 pub struct Store {
     pub data: Data,
+    pub replies: std::sync::mpsc::Receiver<Reply>,
     pub icons: std::sync::mpsc::Receiver<favicon::Reply>,
     tx: Option<Sender<Work>>,
     worker: Option<thread::JoinHandle<()>>,
@@ -147,12 +152,20 @@ impl Store {
         session::migrate(&mut db, Some(path))?;
         let data = read(&db)?;
         let (tx, rx) = channel();
+        let (results, replies) = channel();
         let (sender, icons) = channel();
         let cache = path.with_file_name("favicons.sqlite3");
         let worker = thread::spawn(move || {
             let mut worker = favicon::Worker::new(&cache, window, sender);
             for job in rx {
                 let op = match job {
+                    Work::Search(query) => {
+                        if let Some(reply) = query.search(&db, &worker) {
+                            let _ = results.send(reply);
+                            crate::ui::suggest::notify(window);
+                        }
+                        continue;
+                    }
                     Work::Icon(req) => {
                         worker.process(req);
                         continue;
@@ -170,12 +183,16 @@ impl Store {
         Ok(Self {
             data,
             icons,
+            replies,
             tx: Some(tx),
             worker: Some(worker),
         })
     }
     fn send(&self, m: Write) {
         self.enqueue(Work::Database(m))
+    }
+    pub fn search(&self, query: Query) {
+        self.enqueue(Work::Search(query))
     }
     pub fn icon(&self, m: favicon::Request) {
         self.enqueue(Work::Icon(m))

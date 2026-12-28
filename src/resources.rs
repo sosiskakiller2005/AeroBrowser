@@ -47,13 +47,16 @@ impl App {
             }
         }
     }
-    pub fn manage(&mut self) {
+    pub fn manage(&mut self, manual: Option<u64>) {
         let cfg = self.store.data.settings;
         for (i, t) in self.tabs.iter_mut().enumerate() {
             if i == self.active
                 || t.protected
                 || t.loading
-                || delay(t.state, cfg, t.since.elapsed()) != Some(Duration::ZERO)
+                || match manual {
+                    Some(id) => t.id != id || !matches!(t.state, State::Awake | State::Protected),
+                    None => delay(t.state, cfg, t.since.elapsed()) != Some(Duration::ZERO),
+                }
             {
                 continue;
             }
@@ -61,6 +64,9 @@ impl App {
             if v.busy() {
                 t.state = State::Protected;
                 continue;
+            }
+            if manual.is_some() {
+                t.since = Instant::now();
             }
             let discard = t.state == State::Sleeping;
             if discard {
@@ -90,15 +96,26 @@ impl App {
                         let done = TrySuspendCompletedHandler::create(Box::new(move |hr, ok| {
                             let success = hr.is_ok() && ok;
                             dispatch(move |app| {
-                                if let Some(t) = app.find(id)
-                                    && t.generation == gen_id
-                                    && t.state == State::Suspending
-                                {
-                                    t.state = if success {
-                                        State::Sleeping
-                                    } else {
-                                        State::Protected
-                                    };
+                                if let Some(t) = app.find(id) {
+                                    let current =
+                                        t.generation == gen_id && t.state == State::Suspending;
+                                    let safe = current
+                                        && !t.loading
+                                        && !t.protected
+                                        && t.view.as_ref().is_some_and(|v| !v.busy());
+                                    if success
+                                        && !safe
+                                        && let Some(view) = &t.view
+                                    {
+                                        view.resume()
+                                    }
+                                    if current {
+                                        t.state = if success && safe {
+                                            State::Sleeping
+                                        } else {
+                                            State::Protected
+                                        };
+                                    }
                                 }
                                 Ok(())
                             });

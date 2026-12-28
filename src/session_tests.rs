@@ -172,3 +172,97 @@ fn migration_rollback_and_newer_schema_are_safe() {
     db.execute_batch("PRAGMA user_version=9").unwrap();
     assert!(migrate(&mut db, None).is_err());
 }
+#[test]
+fn pins_survive_reordering_closing_and_restart() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db, None).unwrap();
+    let mut live = tabs();
+    let mut g = Groups::default();
+    let group = g.create("Чтение".into(), 1);
+    for id in 2..=4 {
+        g.move_tab(&mut live, id, Target::Group(group))
+    }
+    g.open[0].collapsed = true;
+    for id in [3, 1, 4] {
+        g.toggle_pin(&mut live, id)
+    }
+    assert_eq!(ids(&live), [3, 1, 4, 2, 5]);
+    g.move_tab(&mut live, 4, Target::At(3, false));
+    g.move_tab(&mut live, 1, Target::Group(group));
+    assert_eq!(ids(&live), [4, 3, 1, 2, 5]);
+    g.remember(&live, 1);
+    live.remove(1);
+    let before = Session::capture(&live, 2, &g);
+    let tx = db.transaction().unwrap();
+    persist(&tx, &before).unwrap();
+    tx.commit().unwrap();
+    let after = load(&db).unwrap();
+    assert_eq!(before, after);
+    let mut g = after.groups;
+    let mut live = after
+        .tabs
+        .into_iter()
+        .map(|p| Tab::restore(p.entry.0.rsplit('/').next().unwrap().parse().unwrap(), p))
+        .collect::<Vec<_>>();
+    assert_eq!(g.reopen(&mut live, 3), Some(1));
+    assert_eq!(ids(&live), [4, 3, 1, 2, 5]);
+    assert!(live.iter().all(|t| t.view.is_none() && !t.creating));
+    for id in [4, 1, 3] {
+        g.toggle_pin(&mut live, id)
+    }
+    assert_eq!(ids(&live), [1, 2, 3, 4, 5]);
+    assert!(live[1..4].iter().all(|t| t.group == Some(group)));
+    assert!(g.open[0].collapsed);
+}
+#[test]
+fn all_pinned_and_group_removed() {
+    let mut live = tabs();
+    let mut g = Groups::default();
+    let id = g.create("A".into(), 0);
+    g.move_tab(&mut live, 2, Target::Group(id));
+    for id in [2, 3, 5, 4, 1] {
+        g.toggle_pin(&mut live, id)
+    }
+    assert_eq!(crate::groups::pinned(&live), 5);
+    g.ungroup(&mut live, id);
+    for id in [5, 1, 2, 3, 4] {
+        g.toggle_pin(&mut live, id)
+    }
+    assert_eq!(ids(&live), [1, 2, 3, 4, 5]);
+    assert!(live.iter().all(|t| t.group.is_none()));
+}
+#[test]
+fn upgrade_v2_preserves_group_history_and_closed() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db, None).unwrap();
+    let mut live = tabs();
+    let mut g = Groups::default();
+    let id = g.create("Old".into(), 3);
+    g.move_tab(&mut live, 3, Target::Group(id));
+    g.remember(&live, 4);
+    live.pop();
+    let before = Session::capture(&live, 2, &g);
+    let tx = db.transaction().unwrap();
+    persist(&tx, &before).unwrap();
+    tx.commit().unwrap();
+    db.execute_batch(
+        "ALTER TABLE tabs DROP COLUMN pin_pos;ALTER TABLE tabs DROP COLUMN pin_group;
+ ALTER TABLE recently_closed DROP COLUMN pin_pos;ALTER TABLE recently_closed DROP COLUMN pin_group;
+ DROP INDEX visits_by_url;
+ INSERT INTO visits(url,title) VALUES('https://old.test/','old');
+ INSERT INTO bookmarks SELECT url,title FROM visits; PRAGMA user_version=2;",
+    )
+    .unwrap();
+    migrate(&mut db, None).unwrap();
+    migrate(&mut db, None).unwrap();
+    assert_eq!(load(&db).unwrap(), before);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM bookmarks JOIN visits USING(url,title)",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+}

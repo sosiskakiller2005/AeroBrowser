@@ -421,7 +421,7 @@ impl View {
                 DocumentTitleChangedEventHandler,
                 move |sender, _| {
                     if let Some(w) = sender {
-                        let title = string(|p| w.DocumentTitle(p))?.chars().take(180).collect();
+                        let title = string(|p| w.DocumentTitle(p))?.chars().take(1024).collect();
                         dispatch(move |app| {
                             if let Some(t) = app.find(id) {
                                 t.title = title;

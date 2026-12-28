@@ -2,6 +2,7 @@ use crate::{engine::View, resources::State, storage::Entry};
 use std::time::Instant;
 
 pub struct Tab {
+    pub pin: Option<crate::groups::Pin>,
     pub style_epoch: u64,
     pub style_dirty: bool,
     pub styled: bool,
@@ -24,6 +25,7 @@ pub struct Tab {
 impl Tab {
     pub fn restore(id: u64, page: crate::groups::Page) -> Self {
         let mut tab = Self::new(id, page.entry);
+        tab.pin = page.pin;
         tab.group = page.group;
         tab.zoom = page.zoom;
         tab.protected = page.protected;
@@ -33,6 +35,7 @@ impl Tab {
         crate::groups::Page {
             entry: crate::storage::for_disk(self.entry()),
             group: self.group,
+            pin: self.pin,
             zoom: self.zoom,
             protected: self.protected,
         }
@@ -45,6 +48,7 @@ impl Tab {
             traffic: Default::default(),
             site: Default::default(),
             group: None,
+            pin: None,
             popup: None,
             id,
             url,

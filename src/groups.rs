@@ -9,9 +9,16 @@ pub const COLORS: [(&str, u32, u32); 7] = [
     ("Зелёный", 0x39772a, 0x9bd786),
     ("Серый", 0x55667b, 0xaab7c8),
 ];
+/// Slot in the original sequence, independent of the order in the pinned strip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pin {
+    pub slot: usize,
+    pub group: Option<i64>,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     pub entry: Entry,
+    pub pin: Option<Pin>,
     pub group: Option<i64>,
     pub zoom: f64,
     pub protected: bool,
@@ -20,6 +27,7 @@ impl Page {
     pub fn new(entry: Entry) -> Self {
         Self {
             entry,
+            pin: None,
             group: None,
             zoom: 1.,
             protected: false,
@@ -75,8 +83,11 @@ pub enum Target {
     Outside,
 }
 /// Plain tabs and restored groups must never split another group into two runs.
+pub fn pinned(tabs: &[Tab]) -> usize {
+    tabs.partition_point(|t| t.pin.is_some())
+}
 fn boundary(tabs: &[Tab], pos: usize) -> usize {
-    let mut i = pos.min(tabs.len());
+    let mut i = pos.clamp(pinned(tabs), tabs.len());
     while i > 0 && i < tabs.len() && tabs[i].group.is_some() && tabs[i].group == tabs[i - 1].group {
         i += 1
     }
@@ -92,7 +103,11 @@ impl Groups {
             .iter()
             .map(|g| g.id)
             .chain(self.saved.iter().map(|s| s.group.id))
-            .chain(self.closed.iter().filter_map(|s| s.page.group))
+            .chain(
+                self.closed
+                    .iter()
+                    .filter_map(|s| s.page.group.or_else(|| s.page.pin.and_then(|p| p.group))),
+            )
             .max()
             .unwrap_or(0)
             + 1;
@@ -105,8 +120,50 @@ impl Groups {
         id
     }
     pub fn prune(&mut self, tabs: &[Tab]) {
-        self.open
-            .retain(|g| tabs.iter().any(|t| t.group == Some(g.id)));
+        self.open.retain(|g| {
+            tabs.iter()
+                .any(|t| t.group == Some(g.id) || t.pin.is_some_and(|p| p.group == Some(g.id)))
+        });
+    }
+    pub fn toggle_pin(&mut self, tabs: &mut Vec<Tab>, id: u64) {
+        let Some(i) = tabs.iter().position(|t| t.id == id) else {
+            return;
+        };
+        let mut tab = tabs.remove(i);
+        let n = pinned(tabs);
+        if let Some(home) = tab.pin.take() {
+            let preceding = tabs[..n]
+                .iter()
+                .filter(|t| t.pin.unwrap().slot < home.slot)
+                .count();
+            let desired = n + home.slot.saturating_sub(preceding).min(tabs.len());
+            let mut dest = boundary(tabs, desired);
+            if let Some(g) = home.group.filter(|g| self.get(*g).is_some()) {
+                tab.group = Some(g);
+                if let Some(first) = tabs.iter().position(|t| t.group == Some(g)) {
+                    let count = tabs[first..]
+                        .iter()
+                        .take_while(|t| t.group == Some(g))
+                        .count();
+                    dest = desired.clamp(first, first + count);
+                }
+            }
+            tabs.insert(dest, tab);
+        } else {
+            let mut slot = i - n;
+            let mut occupied: Vec<_> = tabs[..n].iter().map(|t| t.pin.unwrap().slot).collect();
+            occupied.sort_unstable();
+            for taken in occupied {
+                if taken <= slot {
+                    slot += 1
+                }
+            }
+            tab.pin = Some(Pin {
+                slot,
+                group: tab.group.take(),
+            });
+            tabs.insert(n, tab);
+        }
     }
     pub fn move_tab(&mut self, tabs: &mut Vec<Tab>, id: u64, to: Target) {
         let Some(i) = tabs.iter().position(|t| t.id == id) else {
@@ -133,6 +190,14 @@ impl Groups {
             Target::Group(_) => return,
             Target::Outside => (None, tabs.len()),
         };
+        let n = pinned(tabs);
+        if i < n {
+            if !matches!(to,Target::At(other,_) if tabs[..n].iter().any(|t|t.id==other)) {
+                return;
+            }
+        } else {
+            pos = pos.max(n);
+        }
         let mut tab = tabs.remove(i);
         if i < pos {
             pos -= 1
@@ -142,6 +207,13 @@ impl Groups {
         self.prune(tabs);
     }
     pub fn ungroup(&mut self, tabs: &mut [Tab], id: i64) {
+        for t in tabs.iter_mut() {
+            if let Some(pin) = &mut t.pin
+                && pin.group == Some(id)
+            {
+                pin.group = None
+            }
+        }
         for t in tabs.iter_mut().filter(|t| t.group == Some(id)) {
             t.group = None;
         }
@@ -161,7 +233,9 @@ impl Groups {
             pos,
             within,
         } = self.closed.pop()?;
-        let index = if let Some(g) = page.group
+        let index = if page.pin.is_some() {
+            pos.min(pinned(tabs))
+        } else if let Some(g) = page.group
             && let Some(start) = tabs.iter().position(|t| t.group == Some(g))
         {
             start

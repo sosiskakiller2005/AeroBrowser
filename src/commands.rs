@@ -49,6 +49,8 @@ pub enum Cmd {
     Select(u64),
     Remove(u64),
     Protect(u64),
+    Pin(u64),
+    Manager,
     Visit(String),
     More(bool, usize),
     Clear,
@@ -83,15 +85,26 @@ impl App {
             item("Новая вкладка\tCtrl+T", New),
             item("Вернуть закрытую\tCtrl+Shift+T", Reopen),
             item("", Empty),
-            item("Создать группу…", CreateGroup(id)),
         ];
-        if let Some(g) = current {
-            menu.push(item("Настроить группу  ›", GroupMenu(g)));
-            menu.push(item("Убрать из группы", Detach(id)));
-        }
-        for g in &self.groups.open {
-            if current != Some(g.id) {
-                menu.push((format!("В группу «{}»", g.name), Assign(id, g.id)))
+        let pinned = self.find(id).is_some_and(|t| t.pin.is_some());
+        menu.push(item(
+            if pinned {
+                "Открепить"
+            } else {
+                "Закрепить"
+            },
+            Pin(id),
+        ));
+        if !pinned {
+            menu.push(item("Создать группу…", CreateGroup(id)));
+            if let Some(g) = current {
+                menu.push(item("Настроить группу  ›", GroupMenu(g)));
+                menu.push(item("Убрать из группы", Detach(id)));
+            }
+            for g in &self.groups.open {
+                if current != Some(g.id) {
+                    menu.push((format!("В группу «{}»", g.name), Assign(id, g.id)))
+                }
             }
         }
         menu.extend([
@@ -444,6 +457,7 @@ impl App {
                 item("Поисковая система  ›", Search),
                 item("Защита от рекламы  ›", Filters),
                 item("Пароли  ›", Passwords),
+                item("Диспетчер ресурсов\tShift+Esc", Manager),
                 item("Экономия памяти  ›", Timers),
             ])?,
             Search => self.popup(
@@ -515,6 +529,14 @@ impl App {
                 }
             }
             Remove(id) => self.close(id)?,
+            Pin(id) => {
+                let active = self.tabs[idx].id;
+                self.groups.toggle_pin(&mut self.tabs, id);
+                self.active = self.tabs.iter().position(|t| t.id == active).unwrap();
+                self.ui.scroll = None;
+                self.save();
+            }
+            Manager => self.open_manager()?,
             Protect(id) => {
                 if let Some(t) = self.find(id) {
                     t.protected = !t.protected;

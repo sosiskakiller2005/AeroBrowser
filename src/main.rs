@@ -52,6 +52,8 @@ fn dispatch(job: impl FnOnce(&mut App) -> Result<()> + 'static) {
     }
 }
 struct App {
+    manager: Option<ui::manager::Manager>,
+    suggest: ui::suggest::Suggestions,
     shield: shield::Shield,
     ui: ui::Ui,
     store: Store,
@@ -117,6 +119,7 @@ impl App {
         Ok(())
     }
     fn select(&mut self, i: usize) -> Result<()> {
+        self.dismiss();
         self.restore_icons();
         self.ui.scroll = None;
         if i != self.active {
@@ -228,6 +231,7 @@ impl App {
         Ok(())
     }
     fn navigate(&mut self, url: String) -> Result<()> {
+        self.dismiss();
         if !settings::allowed(&url) {
             return Ok(());
         }
@@ -269,6 +273,8 @@ impl App {
         {
             return Ok(());
         }
+        self.dismiss();
+        self.close_manager();
         self.exiting = true;
         self.save();
         if self.shield.shared.measure
@@ -284,6 +290,9 @@ impl App {
     }
     fn process(&mut self, msg: &MSG) -> Result<()> {
         unsafe {
+            if self.manager_message(msg)? || self.suggestion_message(msg)? {
+                return Ok(());
+            }
             if msg.hwnd == self.ui.h && msg.message == WM_TIMER && msg.wParam.0 == 3 {
                 self.save();
                 return Ok(());
@@ -308,6 +317,9 @@ impl App {
                     return self.command(cmd);
                 }
                 if msg.hwnd == self.ui.edit {
+                    if self.suggestion_key(k)? {
+                        return Ok(());
+                    }
                     if k == 13 {
                         if let Some(url) = self.store.data.settings.resolve(&self.ui.input()) {
                             self.navigate(url)?
@@ -338,9 +350,10 @@ fn error(msg: &str) {
         );
     }
 }
-fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let dir = profiles::directory()?;
-    let _lock = profiles::lock(&dir)?;
+fn prepare(
+    dir: &std::path::Path,
+    args: Vec<String>,
+) -> std::result::Result<App, Box<dyn std::error::Error>> {
     let ui = ui::Ui::create()?;
     WINDOW.set(ui.h);
     let handle = ui.h.0 as usize;
@@ -348,7 +361,7 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let _ = PostMessageW(Some(HWND(handle as _)), ui::DB_ERROR, WPARAM(0), LPARAM(0));
     })?;
     let mut session = std::mem::take(&mut store.data.session);
-    let args: Vec<_> = std::env::args().skip(1).collect();
+
     let mut entries: Vec<Page> = args
         .iter()
         .filter(|s| settings::allowed(s))
@@ -382,8 +395,10 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .enumerate()
         .map(|(i, p)| Tab::restore(i as u64, p))
         .collect();
-    let shield = shield::Shield::new(&dir, handle, store.data.protection.clone());
-    let mut app = App {
+    let shield = shield::Shield::new(dir, handle, store.data.protection.clone());
+    let app = App {
+        manager: None,
+        suggest: Default::default(),
         shield,
         ui,
         store,
@@ -399,6 +414,14 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         exiting: false,
     };
     app.ui.theme(app.store.data.settings.dark);
+    Ok(app)
+}
+fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let dir = profiles::directory()?;
+    let _lock = profiles::lock(&dir)?;
+    let mut app = prepare(&dir, std::env::args().skip(1).collect())?;
+    let active = app.active;
+    let eager = app.eager;
     unsafe {
         let _ = ShowWindow(app.ui.h, SW_SHOWMAXIMIZED);
         // The launcher may override the first ShowWindow call via STARTUPINFO.
