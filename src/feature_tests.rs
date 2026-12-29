@@ -41,6 +41,22 @@ fn suspended(t: &crate::Tab) -> bool {
     }
     flag.as_bool()
 }
+fn check_factor(t: &crate::Tab, expected: f64) {
+    let mut actual = 0.;
+    unsafe {
+        t.view
+            .as_ref()
+            .unwrap()
+            .ctrl
+            .ZoomFactor(&mut actual)
+            .unwrap();
+    }
+    assert!(
+        !crate::zoom::different(expected, actual),
+        "expected {expected}, WebView2 {actual}"
+    );
+    assert!(!crate::zoom::different(actual, t.zoom));
+}
 #[test]
 #[ignore = "Requires WebView2 Evergreen and a local loopback listener"]
 fn evergreen_features() {
@@ -105,6 +121,9 @@ fn evergreen_features() {
         ],
     )
     .unwrap();
+    unsafe {
+        let _ = ShowWindow(app.ui.h, SW_SHOWNOACTIVATE);
+    }
     app.select(0).unwrap();
     until(&mut app, |a| {
         a.store.data.history.len() >= 3
@@ -112,6 +131,44 @@ fn evergreen_features() {
                 .iter()
                 .all(|t| t.title.starts_with("Arctic") && !t.loading)
     });
+    for t in &app.tabs {
+        check_factor(t, 0.9);
+    }
+    for n in [50, 97, 200, 90] {
+        app.command(Cmd::DefaultZoom(n)).unwrap();
+        check_factor(&app.tabs[0], f64::from(n) / 100.);
+    }
+    app.command(Cmd::Zoom(1)).unwrap();
+    check_factor(&app.tabs[0], 1.0);
+    check_factor(&app.tabs[1], 1.0);
+    assert!(app.ui.zoom_popup.is_some());
+    app.command(Cmd::DefaultZoom(125)).unwrap();
+    check_factor(&app.tabs[0], 1.0);
+    app.command(Cmd::Zoom(0)).unwrap();
+    check_factor(&app.tabs[0], 1.25);
+    app.command(Cmd::Zoom(-1)).unwrap();
+    check_factor(&app.tabs[0], 1.15);
+    let g = app.tabs[0].group.unwrap();
+    app.command(Cmd::ToggleGroup(g)).unwrap();
+    app.paint();
+    until(&mut app, |a| a.ui.motion.idle());
+    app.command(Cmd::ToggleGroup(g)).unwrap();
+    app.paint();
+    until(&mut app, |a| a.ui.motion.idle());
+    app.command(Cmd::Menu).unwrap();
+    assert!(app.ui.menu_panel.is_some());
+    until(&mut app, |a| a.ui.motion.idle());
+    app.close_menu();
+    let enabled = app.ui.motion.enabled;
+    app.command(Cmd::New).unwrap();
+    until(&mut app, |a| a.ui.motion.idle());
+    app.command(Cmd::Close).unwrap();
+    until(&mut app, |a| a.ui.motion.idle());
+    app.select(0).unwrap();
+    app.ui.motion.enabled = false;
+    app.ui.transition();
+    assert!(app.ui.motion.idle());
+    app.ui.motion.enabled = enabled;
     app.command(Cmd::Manager).unwrap();
     until(&mut app, |a| {
         a.manager
@@ -177,6 +234,27 @@ fn evergreen_features() {
     assert!(app.suggestion_key(13).unwrap());
     assert_eq!(app.tabs[app.active].id, 1);
     assert_eq!(app.tabs.len(), 3);
+    app.command(Cmd::ZoomPanel).unwrap();
+    assert!(matches!(
+        app.ui.zoom_hit(app.ui.px(20), app.ui.px(16)),
+        Some(Cmd::Zoom(-1))
+    ));
+    assert!(matches!(
+        app.ui.zoom_hit(app.ui.px(130), app.ui.px(16)),
+        Some(Cmd::Zoom(1))
+    ));
+    assert!(matches!(
+        app.ui.zoom_hit(app.ui.px(180), app.ui.px(16)),
+        Some(Cmd::Zoom(0))
+    ));
+    until(&mut app, |a| a.ui.motion.idle());
+    let frames = app.ui.motion.frames;
+    until(&mut app, |a| {
+        a.ui.zoom_popup.is_none() && a.ui.motion.idle()
+    });
+    assert_eq!(frames, app.ui.motion.frames);
+    eprintln!("Animation frames before idle: {frames}, additional frames before popup timeout: 0");
+    check_factor(&app.tabs[app.active], 1.15);
     app.quit().unwrap();
     drop(app);
     crate::WINDOW.set(HWND::default());
@@ -200,6 +278,32 @@ fn evergreen_features() {
     );
     assert_eq!(second.active, 1);
     assert_eq!(status(&second.tabs[0], false).1, Some(Action::Load));
+    check_factor(&second.tabs[1], 1.15);
+    assert_eq!(second.store.data.zoom.default_factor(), 1.25);
+    let other = base.replace("127.0.0.1", "localhost");
+    second
+        .open((format!("{other}/other"), String::new()))
+        .unwrap();
+    until(&mut second, |a| a.store.data.history.len() == 5);
+    check_factor(&second.tabs[3], 1.25);
+    second.select(1).unwrap();
+    check_factor(&second.tabs[1], 1.15);
+    second.select(3).unwrap();
+    check_factor(&second.tabs[3], 1.25);
+    second.navigate(format!("{base}/again")).unwrap();
+    until(&mut second, |a| a.store.data.history.len() == 6);
+    check_factor(&second.tabs[3], 1.15);
+    let ctrl = second.tabs[3].view.as_ref().unwrap().ctrl.clone();
+    unsafe {
+        ctrl.SetZoomFactor(1.5).unwrap();
+    }
+    second.engine_zoom(3, ctrl).unwrap();
+    check_factor(&second.tabs[3], 1.5);
+    check_factor(&second.tabs[1], 1.5);
+    second.command(Cmd::Zoom(0)).unwrap();
+    check_factor(&second.tabs[3], 1.25);
+    check_factor(&second.tabs[1], 1.25);
+    second.close(3).unwrap();
     second.command(Cmd::Pin(1)).unwrap();
     assert!(second.tabs[2].group.is_some());
     second.quit().unwrap();

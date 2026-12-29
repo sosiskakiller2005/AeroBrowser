@@ -29,7 +29,7 @@ impl Page {
             entry,
             pin: None,
             group: None,
-            zoom: 1.,
+            zoom: crate::zoom::DEFAULT,
             protected: false,
         }
     }

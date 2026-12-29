@@ -9,10 +9,16 @@ use windows::{
     },
     core::*,
 };
+#[path = "app_menu.rs"]
+mod app_menu;
 #[path = "manager.rs"]
 pub mod manager;
+#[path = "motion.rs"]
+mod motion;
 #[path = "suggest.rs"]
 pub mod suggest;
+#[path = "zoom_panel.rs"]
+mod zoom_panel;
 use windows::Win32::UI::Controls::{
     TOOLTIPS_CLASSW, TTF_SUBCLASS, TTM_ADDTOOLW, TTM_DELTOOLW, TTM_SETMAXTIPWIDTH, TTS_ALWAYSTIP,
     TTS_NOPREFIX, TTTOOLINFOW,
@@ -42,7 +48,7 @@ pub fn shortcut(key: u32) -> Option<Cmd> {
         (true, 66) => Bookmarks,
         (true, 187 | 107) => Zoom(1),
         (true, 189 | 109) => Zoom(-1),
-        (true, 48) => Zoom(0),
+        (true, 48 | 96) => Zoom(0),
         (false, 37) if down(VK_MENU) => Back,
         (false, 39) if down(VK_MENU) => Forward,
         _ => return None,
@@ -69,12 +75,26 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let _ = EndPaint(h, &p);
                 dispatch(|_| Ok(()));
             }
+            WM_SETTINGCHANGE => dispatch(|a| {
+                a.motion_setting();
+                Ok(())
+            }),
+            WM_ACTIVATEAPP if w.0 == 0 => dispatch(|a| {
+                a.close_menu();
+                a.hide_zoom();
+                Ok(())
+            }),
             WM_SIZE => dispatch(|a| {
+                a.close_menu();
+                a.hide_zoom();
+                a.ui.motion.clear_strip();
                 a.dismiss();
                 a.layout();
                 Ok(())
             }),
             WM_MOVE => dispatch(|a| {
+                a.close_menu();
+                a.hide_zoom();
                 a.dismiss();
                 if let Some(v) = a.view() {
                     let _ = v.ctrl.NotifyParentWindowPositionChanged();
@@ -155,6 +175,18 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 };
                 let _ = ScreenToClient(h, &mut pt);
                 let d = (w.0 >> 16) as i16;
+                if w.0 & 8 != 0 {
+                    dispatch(move |a| {
+                        a.ui.wheel += i32::from(d);
+                        let steps = a.ui.wheel / 120;
+                        a.ui.wheel %= 120;
+                        if steps != 0 {
+                            a.change_zoom(steps)?
+                        }
+                        Ok(())
+                    });
+                    return LRESULT(0);
+                }
                 dispatch(move |app| {
                     if pt.y >= 0 && pt.y < app.ui.px(42) {
                         if pt.x < app.ui.px(app.ui.pin_width + 8)
@@ -211,6 +243,10 @@ struct Drag {
     target: Option<(crate::Target, i32)>,
 }
 pub struct Ui {
+    motion: motion::Motion,
+    menu_panel: Option<app_menu::Menu>,
+    zoom_popup: Option<HWND>,
+    wheel: i32,
     icons: [Option<crate::favicon::Icon>; 2],
     pub h: HWND,
     pub edit: HWND,
@@ -362,6 +398,10 @@ impl Ui {
             )
             .unwrap_or_default();
             let mut ui = Self {
+                motion: motion::Motion::new(),
+                menu_panel: None,
+                zoom_popup: None,
+                wheel: 0,
                 tip,
                 tools: vec![],
                 pin_start: 0,
@@ -473,7 +513,13 @@ impl Ui {
             let _ = GetCursorPos(&mut point);
             let id = TrackPopupMenu(
                 m,
-                TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                TPM_RETURNCMD
+                    | TPM_RIGHTBUTTON
+                    | if self.motion.enabled && motion::allowed(SPI_GETMENUANIMATION) {
+                        TPM_VERPOSANIMATION
+                    } else {
+                        TPM_NOANIMATION
+                    },
                 point.x,
                 point.y,
                 None,
@@ -585,6 +631,10 @@ impl Canvas {
         }
     }
     fn text(&self, r: RECT, s: &str, color: COLORREF, size: i32, weight: i32, left: bool) {
+        // Never pass the dangling sentinel of an empty UTF-16 slice into GDI.
+        if s.is_empty() {
+            return;
+        }
         unsafe {
             let f = font(
                 size * self.dpi / 96,
@@ -620,7 +670,13 @@ impl App {
                 self.ui.edit,
                 px(171),
                 px(55),
-                (r.right - px(375)).max(1),
+                (r.right
+                    - px(if self.tabs[self.active].url.is_empty() {
+                        375
+                    } else {
+                        425
+                    }))
+                .max(1),
                 px(23),
                 true,
             );
@@ -670,6 +726,12 @@ impl App {
         }
     }
     pub fn paint(&mut self) {
+        self.render(false)
+    }
+    pub fn paint_frame(&mut self) {
+        self.render(true)
+    }
+    fn render(&mut self, frame: bool) {
         use Cmd::*;
         unsafe {
             let h = self.ui.h;
@@ -677,14 +739,20 @@ impl App {
                 return;
             }
             let t = &self.tabs[self.active];
-            let _ = SetWindowTextW(h, &HSTRING::from(format!("{} — AeroBrowser", t.label())));
+            if !frame {
+                let _ = SetWindowTextW(h, &HSTRING::from(format!("{} — AeroBrowser", t.label())));
+            }
             let mut r = RECT::default();
             let _ = GetClientRect(h, &mut r);
             if r.right <= 0 || r.bottom <= 0 {
                 return;
             }
             let full = t.view.is_none();
-            let height = if full { r.bottom } else { self.ui.px(91) };
+            let height = if full && !frame {
+                r.bottom
+            } else {
+                self.ui.px(91)
+            };
             let screen = GetDC(Some(h));
             let dc = CreateCompatibleDC(Some(screen));
             let bm = CreateCompatibleBitmap(screen, r.right, height);
@@ -770,6 +838,9 @@ impl App {
                     let pill = rect(x + 3, 10, tw - 9, 28);
                     hit(rect(x, 6, tw - 2, 36), ToggleGroup(g.id));
                     c.fill(pill, color(g), 9);
+                    self.ui
+                        .motion
+                        .hover(&c, pill, &ToggleGroup(g.id), color(g), p.accent);
                     let fg = if self.store.data.settings.dark {
                         rgb(0x142333)
                     } else {
@@ -808,6 +879,13 @@ impl App {
                     c.fill(area, p.bar, 9);
                     c.fill(rect(x, 30, tw - 2, 13), p.bar, 0);
                 }
+                self.ui.motion.hover(
+                    &c,
+                    area,
+                    &Select(tab.id),
+                    if selected { p.bar } else { p.bg },
+                    p.tint,
+                );
                 let size = (16 * c.dpi + 48) / 96;
                 let origin = c.scaled(rect(x + 10, 16, 16, 16));
                 if !tab.site.image.as_ref().is_some_and(|icon| {
@@ -863,6 +941,13 @@ impl App {
                     true,
                 );
                 let close = rect(x + tw - 31, 10, 26, 28);
+                self.ui.motion.hover(
+                    &c,
+                    close,
+                    &Remove(tab.id),
+                    if selected { p.bar } else { p.bg },
+                    p.tint,
+                );
                 c.text(close, "\u{e711}", p.sub, 10, 400, false);
                 hit(close, Remove(tab.id));
                 if let Some(g) = tab.group.and_then(|id| self.groups.get(id)) {
@@ -873,15 +958,34 @@ impl App {
                 c.fill(rect(x * 96 / self.ui.dpi - 1, 5, 3, 36), p.accent, 1);
             }
             let plus = rect(12 + pin_width + tw * visible as i32, 6, 34, 36);
+            self.ui.motion.hover(&c, plus, &New, p.bg, p.tint);
             c.text(plus, "\u{e710}", p.text, 15, 400, false);
             hit(plus, New);
             let list = rect(w - 42, 6, 34, 36);
+            self.ui.motion.hover(&c, list, &TabList, p.bg, p.tint);
             c.text(list, "\u{e70d}", p.text, 14, 400, false);
             hit(list, TabList);
             let field = rect(151, 49, w - 313, 34);
             c.fill(field, p.field, 16);
             hit(field, Focus);
             let shield = rect(w - 198, 48, 34, 36);
+            if !t.url.is_empty() {
+                let badge = rect(w - 249, 53, 49, 26);
+                let custom = crate::zoom::different(t.zoom, self.store.data.zoom.default_factor());
+                let bg = if custom { p.tint } else { p.field };
+                c.fill(badge, bg, 8);
+                self.ui.motion.hover(&c, badge, &ZoomPanel, bg, p.bg);
+                c.text(
+                    badge,
+                    &format!("{:.0}%", 100. * t.zoom),
+                    if custom { p.accent } else { p.sub },
+                    12,
+                    600,
+                    false,
+                );
+                hit(badge, ZoomPanel);
+            }
+            self.ui.motion.hover(&c, shield, &Shield, p.field, p.tint);
             let host = crate::shield::host(&t.url).unwrap_or_default();
             let active = self.shield.shared.active(&host);
             c.text(
@@ -908,6 +1012,7 @@ impl App {
                 (w - 41, "\u{e712}", Menu),
             ] {
                 let b = rect(x, 48, 34, 36);
+                self.ui.motion.hover(&c, b, &cmd, p.bar, p.tint);
                 c.text(
                     b,
                     glyph,
@@ -960,6 +1065,7 @@ impl App {
                     {
                         let b = rect(w / 2 - 192 + i as i32 * 132, y + 161, 120, 40);
                         c.fill(b, p.bar, 10);
+                        self.ui.motion.hover(&c, b, &cmd, p.bar, p.tint);
                         c.text(b, title, p.text, 14, 500, false);
                         hit(b, cmd);
                     }
@@ -978,7 +1084,10 @@ impl App {
                     );
                 }
             }
-            self.ui.tooltips(tools);
+            if !frame {
+                self.ui.tooltips(tools);
+            }
+            self.ui.motion.blend_strip(dc);
             let _ = BitBlt(screen, 0, 0, r.right, height, Some(dc), 0, 0, SRCCOPY);
             SelectObject(dc, old);
             let _ = DeleteObject(bm.into());
@@ -1008,6 +1117,10 @@ unsafe extern "system" fn panel_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             WM_CLOSE => dispatch(move |a| {
                 if a.manager.as_ref().is_some_and(|m| m.h == h) {
                     a.close_manager()
+                } else if a.ui.menu_panel.is_some() {
+                    a.close_menu()
+                } else if a.ui.zoom_popup == Some(h) {
+                    a.hide_zoom()
                 } else {
                     a.dismiss()
                 }
@@ -1053,7 +1166,10 @@ fn panel(owner: HWND, title: PCWSTR, popup: bool) -> Result<HWND> {
         });
         let dpi = GetDpiForWindow(owner) as i32;
         let (ex, style) = if popup {
-            (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, WS_POPUP | WS_BORDER)
+            (
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+                WS_POPUP | WS_BORDER,
+            )
         } else {
             (WINDOW_EX_STYLE::default(), WS_OVERLAPPEDWINDOW)
         };

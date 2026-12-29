@@ -1,0 +1,2 @@
+{"scenario":"empty","seconds":12.306,"pidCount":1,"workspaceMiB":29.83,"privateMiB":10.73,"logicalProcessors":16,"allCpuPct":0.0,"exeCpuPct":0.0,"exeCpuSec":0.0,"processCpuSec":0.0}
+{"scenario":"one","seconds":12.275,"pidCount":7,"workspaceMiB":402.43,"privateMiB":187.11,"logicalProcessors":16,"allCpuPct":0.0398,"exeCpuPct":0.0,"exeCpuSec":0.0,"processCpuSec":0.078125}

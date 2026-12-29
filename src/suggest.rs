@@ -169,6 +169,7 @@ impl App {
         }
         s.epoch.fetch_add(1, Ordering::Relaxed);
         if let Some(h) = s.popup.take() {
+            self.ui.motion.forget(h);
             unsafe {
                 let _ = DestroyWindow(h);
             }
@@ -177,6 +178,7 @@ impl App {
         s.selected = None;
     }
     pub fn input_changed(&mut self, typing: bool) {
+        self.hide_zoom();
         self.dismiss();
         unsafe {
             if typing && GetFocus() == self.ui.edit && !self.ui.input().trim().is_empty() {
@@ -212,6 +214,7 @@ impl App {
                 })
                 .collect();
             s.popup = Some(h);
+            self.ui.motion.appear(self.ui.h, h);
             let pad = self.ui.px(12);
             SetWindowPos(
                 h,

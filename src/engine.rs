@@ -73,8 +73,14 @@ pub fn create(env: &ICoreWebView2Environment, h: HWND, id: u64) -> Result<()> {
                     )?;
                     crate::passwords::apply(&v.web, app.store.data.settings.passwords)?;
                     v.theme(app.store.data.settings.dark);
+                    let z = app
+                        .store
+                        .data
+                        .zoom
+                        .factor(&app.tabs.iter().find(|t| t.id == id).unwrap().url);
                     let t = app.find(id).unwrap();
-                    let _ = v.ctrl.SetZoomFactor(t.zoom);
+                    t.zoom = z;
+                    v.ctrl.SetZoomFactor(z)?;
                     let url = t.url.clone();
                     t.view = Some(v);
                     // Register the guard before the first navigation. A missing guard blocks discard.
@@ -205,6 +211,7 @@ impl View {
             s.SetIsWebMessageEnabled(false)?;
             s.SetAreDefaultContextMenusEnabled(true)?;
             s.SetIsScriptEnabled(true)?;
+            s.SetIsZoomControlEnabled(true)?;
             macro_rules! listen {
                 ($obj:expr,$add:ident,$remove:ident,$handler:ident,$cb:expr) => {{
                     let obj = $obj.clone();
@@ -258,18 +265,7 @@ impl View {
                 ZoomFactorChangedEventHandler,
                 move |sender, _| {
                     if let Some(c) = sender {
-                        let mut z = 1.0;
-                        c.ZoomFactor(&mut z)?;
-                        dispatch(move |app| {
-                            if let Some(t) = app.find(id)
-                                && t.view.as_ref().is_some_and(|v| v.ctrl == c)
-                                && (z - t.zoom).abs() > 1e-6
-                            {
-                                t.zoom = z;
-                                app.save_later()
-                            }
-                            Ok(())
-                        });
+                        dispatch(move |app| app.engine_zoom(id, c));
                     }
                     Ok(())
                 }
@@ -401,6 +397,7 @@ impl View {
                             source.source(&u);
                             dispatch(move |app| {
                                 app.source(id, u);
+                                app.sync_zoom(id)?;
                                 // pushState and replaceState may change the cache key
                                 // without a subsequent NavigationCompleted.
                                 if !new_doc.as_bool() {
@@ -477,6 +474,7 @@ impl View {
                                     app.schedule_style(id);
                                 }
                             }
+                            app.sync_zoom(id)?;
                             app.save_later();
                             Ok(())
                         });

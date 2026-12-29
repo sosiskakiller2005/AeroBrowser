@@ -13,6 +13,10 @@ pub enum Cmd {
     Forward,
     Home,
     Zoom(i32),
+    ZoomPanel,
+    ZoomDefaults,
+    CustomZoom,
+    DefaultZoom(u16),
     Menu,
     Theme,
     Star,
@@ -154,6 +158,9 @@ impl App {
         self.popup(list)
     }
     pub fn command(&mut self, cmd: Cmd) -> Result<()> {
+        if !matches!(cmd, Zoom(_) | ZoomPanel) {
+            self.hide_zoom();
+        }
         let idx = self.active;
         let cfg = self.store.data.settings;
         match cmd {
@@ -183,6 +190,7 @@ impl App {
             Detach(id) => self.move_tab(id, crate::Target::Outside),
             ToggleGroup(id) => {
                 if let Some(g) = self.groups.open.iter_mut().find(|g| g.id == id) {
+                    self.ui.transition();
                     g.collapsed = !g.collapsed;
                     self.save()
                 }
@@ -387,22 +395,32 @@ impl App {
                     self.ensure(idx)?
                 }
             }
-            Zoom(delta) => {
-                let t = &mut self.tabs[idx];
-                if let Some(v) = &t.view {
-                    unsafe {
-                        let mut z = 1.0;
-                        v.ctrl.ZoomFactor(&mut z)?;
-                        t.zoom = if delta == 0 {
-                            1.0
-                        } else {
-                            (z + delta as f64 * 0.1).clamp(0.25, 4.0)
-                        };
-                        v.ctrl.SetZoomFactor(t.zoom)?;
-                    }
-                    self.save();
+            Zoom(delta) => self.change_zoom(delta)?,
+            ZoomPanel => self.show_zoom()?,
+            ZoomDefaults => {
+                let current = (self.store.data.zoom.default_factor() * 100.).round() as u16;
+                self.popup(
+                    [
+                        50, 60, 67, 75, 80, 85, 90, 95, 100, 110, 125, 133, 150, 175, 200,
+                    ]
+                    .into_iter()
+                    .map(|n| {
+                        (
+                            format!("{}{}%", if n == current { "✓  " } else { "     " }, n),
+                            DefaultZoom(n),
+                        )
+                    })
+                    .chain([item("Своё значение…", CustomZoom)])
+                    .collect(),
+                )?
+            }
+            CustomZoom => {
+                let current = (self.store.data.zoom.default_factor() * 100.).round() as u16;
+                if let Some(percent) = self.ui.zoom_editor(current)? {
+                    self.default_zoom(percent)?
                 }
             }
+            DefaultZoom(n) => self.default_zoom(n)?,
             Downloads => {
                 if self.view().is_none()
                     && let Some(i) = self.tabs.iter().position(|t| t.view.is_some())
@@ -432,7 +450,7 @@ impl App {
                 }
                 self.store.options();
             }
-            Menu => self.popup(vec![
+            Menu => self.main_menu(vec![
                 item("Новая вкладка\tCtrl+T", New),
                 item("Вернуть закрытую\tCtrl+Shift+T", Reopen),
                 item("Группы вкладок  ›", ManageGroups),
@@ -444,7 +462,14 @@ impl App {
                 item("", Empty),
                 item("Увеличить\tCtrl++", Zoom(1)),
                 item("Уменьшить\tCtrl+−", Zoom(-1)),
-                item("Масштаб 100%\tCtrl+0", Zoom(0)),
+                item("Сбросить масштаб\tCtrl+0", Zoom(0)),
+                (
+                    format!(
+                        "Масштаб по умолчанию   {:.0}%  ›",
+                        self.store.data.zoom.default_factor() * 100.
+                    ),
+                    ZoomDefaults,
+                ),
                 item("", Empty),
                 item(
                     if cfg.dark {

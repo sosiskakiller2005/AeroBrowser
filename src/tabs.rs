@@ -60,7 +60,7 @@ impl Tab {
             generation: 0,
             loading: false,
             protected: false,
-            zoom: 1.0,
+            zoom: crate::zoom::DEFAULT,
         }
     }
     pub fn entry(&self) -> Entry {

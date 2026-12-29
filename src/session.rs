@@ -7,10 +7,10 @@ use std::path::Path;
 
 pub fn migrate(db: &mut Connection, path: Option<&Path>) -> Result<()> {
     let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version > 3 {
+    if version > 4 {
         return Err(rusqlite::Error::InvalidQuery);
     }
-    if version == 3 {
+    if version == 4 {
         return Ok(());
     }
     // VACUUM INTO copies a consistent snapshot including committed WAL pages.
@@ -21,7 +21,9 @@ pub fn migrate(db: &mut Connection, path: Option<&Path>) -> Result<()> {
             |r| r.get::<_, i64>(0),
         )? > 0
     {
-        let prefix = if version == 2 {
+        let prefix = if version == 3 {
+            "before-zoom"
+        } else if version == 2 {
             "before-pins"
         } else {
             "before-0.2"
@@ -50,14 +52,18 @@ pub fn migrate(db: &mut Connection, path: Option<&Path>) -> Result<()> {
  CREATE TABLE recently_closed(seq INTEGER PRIMARY KEY,url TEXT,title TEXT,group_id INTEGER,zoom REAL,protected INTEGER,pos INTEGER,within_group INTEGER);
  ")?;
     }
-    tx.execute_batch(
-        "ALTER TABLE tabs ADD COLUMN pin_pos INTEGER;
+    if version < 3 {
+        tx.execute_batch(
+            "ALTER TABLE tabs ADD COLUMN pin_pos INTEGER;
         ALTER TABLE tabs ADD COLUMN pin_group INTEGER;
         ALTER TABLE recently_closed ADD COLUMN pin_pos INTEGER;
         ALTER TABLE recently_closed ADD COLUMN pin_group INTEGER;
         CREATE INDEX IF NOT EXISTS visits_by_url ON visits(url);
-        PRAGMA user_version=3;",
-    )?;
+        ",
+        )?;
+    }
+    crate::zoom::migrate(&tx, version >= 2)?;
+    tx.execute_batch("PRAGMA user_version=4;")?;
     tx.commit()
 }
 fn page(r: &Row<'_>) -> Result<Page> {
@@ -67,7 +73,7 @@ fn page(r: &Row<'_>) -> Result<Page> {
         entry: (url, r.get(1)?),
         group: r.get(2)?,
         zoom: if zoom.is_finite() {
-            zoom.clamp(0.25, 4.0)
+            zoom.clamp(0.25, 5.0)
         } else {
             1.
         },

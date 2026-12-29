@@ -17,6 +17,7 @@ mod shield;
 mod storage;
 mod tabs;
 mod ui;
+mod zoom;
 use commands::Cmd;
 use engine::View;
 use std::{
@@ -90,6 +91,9 @@ impl App {
     }
     fn source(&mut self, id: u64, url: String) {
         let current = self.tabs[self.active].id == id;
+        if current && self.tabs[self.active].url != url {
+            self.hide_zoom();
+        }
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
             t.url = url.clone();
             t.lookup_icon(&self.store);
@@ -119,6 +123,7 @@ impl App {
         Ok(())
     }
     fn select(&mut self, i: usize) -> Result<()> {
+        self.hide_zoom();
         self.dismiss();
         self.restore_icons();
         self.ui.scroll = None;
@@ -134,6 +139,7 @@ impl App {
         }
         let t = &mut self.tabs[i];
         t.reset();
+        t.apply_zoom(self.store.data.zoom.factor(&t.url))?;
         self.ui.address(&t.url);
         if t.url.is_empty() {
             self.ui.focus()
@@ -155,6 +161,7 @@ impl App {
         if !e.0.is_empty() && !settings::allowed(&e.0) {
             return Ok(());
         }
+        self.ui.transition();
         self.tabs.push(Tab::new(self.next_id, e));
         self.next_id += 1;
         self.select(self.tabs.len() - 1)
@@ -175,6 +182,7 @@ impl App {
             return Ok(());
         }
         let selected = i == self.active;
+        self.ui.transition();
         self.groups.remember(&self.tabs, i);
         self.tabs.remove(i);
         self.groups.prune(&self.tabs);
@@ -197,6 +205,9 @@ impl App {
     }
     fn reopen(&mut self) -> Result<()> {
         let selected = self.tabs[self.active].id;
+        if !self.groups.closed.is_empty() {
+            self.ui.transition();
+        }
         if let Some(i) = self.groups.reopen(&mut self.tabs, self.next_id) {
             self.next_id += 1;
             self.active = self.tabs.iter().position(|t| t.id == selected).unwrap();
@@ -207,6 +218,7 @@ impl App {
     fn archive_group(&mut self, id: i64) -> Result<()> {
         let selected = self.tabs[self.active].id;
         if !self.confirm("Сохранить адреса и закрыть группу? Черновики, содержимое форм и текущие загрузки могут быть потеряны."){return Ok(())}
+        self.ui.transition();
         if let Some(pos) = self.groups.archive(&mut self.tabs, id, self.active) {
             if self.tabs.is_empty() {
                 self.tabs.push(Tab::new(self.next_id, Entry::default()));
@@ -224,6 +236,7 @@ impl App {
     }
     fn restore_group(&mut self, id: i64) -> Result<()> {
         let selected = self.tabs[self.active].id;
+        self.ui.transition();
         if let Some(i) = self.groups.restore(&mut self.tabs, id, &mut self.next_id) {
             self.active = self.tabs.iter().position(|t| t.id == selected).unwrap();
             self.select(i)?;
@@ -231,6 +244,7 @@ impl App {
         Ok(())
     }
     fn navigate(&mut self, url: String) -> Result<()> {
+        self.hide_zoom();
         self.dismiss();
         if !settings::allowed(&url) {
             return Ok(());
@@ -246,6 +260,7 @@ impl App {
                 v.web.Navigate(&HSTRING::from(url))?;
             }
         } else {
+            t.zoom = self.store.data.zoom.factor(&url);
             t.url = url;
             t.lookup_icon(&self.store);
             t.title.clear();
@@ -273,6 +288,8 @@ impl App {
         {
             return Ok(());
         }
+        self.close_menu();
+        self.hide_zoom();
         self.dismiss();
         self.close_manager();
         self.exiting = true;
@@ -290,7 +307,12 @@ impl App {
     }
     fn process(&mut self, msg: &MSG) -> Result<()> {
         unsafe {
-            if self.manager_message(msg)? || self.suggestion_message(msg)? {
+            if self.menu_message(msg)?
+                || self.motion_message(msg)
+                || self.zoom_message(msg)?
+                || self.manager_message(msg)?
+                || self.suggestion_message(msg)?
+            {
                 return Ok(());
             }
             if msg.hwnd == self.ui.h && msg.message == WM_TIMER && msg.wParam.0 == 3 {
@@ -393,7 +415,10 @@ fn prepare(
         .tabs
         .into_iter()
         .enumerate()
-        .map(|(i, p)| Tab::restore(i as u64, p))
+        .map(|(i, mut p)| {
+            p.zoom = store.data.zoom.factor(&p.entry.0);
+            Tab::restore(i as u64, p)
+        })
         .collect();
     let shield = shield::Shield::new(dir, handle, store.data.protection.clone());
     let app = App {

@@ -46,6 +46,7 @@ pub fn for_disk(mut e: Entry) -> Entry {
 }
 #[derive(Default)]
 pub struct Data {
+    pub zoom: crate::zoom::Zoom,
     pub protection: crate::shield::Config,
     pub settings: Settings,
     pub bookmarks: Vec<Entry>,
@@ -58,6 +59,7 @@ enum Work {
     Icon(favicon::Request),
 }
 enum Write {
+    Zoom(String, Option<f64>),
     Protection(crate::shield::Config),
     Visit(Entry),
     Mark(Entry, bool),
@@ -95,6 +97,7 @@ fn read(db: &Connection) -> Result<Data> {
         settings = Settings::default()
     }
     Ok(Data {
+        zoom: crate::zoom::Zoom::load(db)?,
         protection: crate::shield::Config::load(db)?,
         settings,
         bookmarks: list("SELECT url,title FROM bookmarks ORDER BY rowid DESC")?,
@@ -104,6 +107,13 @@ fn read(db: &Connection) -> Result<Data> {
 }
 fn write(db: &mut Connection, cmd: Write) -> Result<()> {
     match cmd {
+        Write::Zoom(key, value) => {
+            if let Some(z) = value {
+                db.execute("INSERT INTO site_zoom(site,factor) VALUES(?,?) ON CONFLICT(site) DO UPDATE SET factor=excluded.factor",params![key,z])?;
+            } else {
+                db.execute("DELETE FROM site_zoom WHERE site=?", [key])?;
+            }
+        }
         Write::Protection(cfg) => cfg.save(db)?,
         Write::Visit((u, t)) => {
             db.execute("INSERT INTO visits(url,title) VALUES(?,?)", params![u, t])?;
@@ -207,6 +217,10 @@ impl Store {
     }
     pub fn protection(&self, config: crate::shield::Config) {
         self.send(Write::Protection(config))
+    }
+    pub fn set_zoom(&mut self, key: String, factor: Option<f64>) {
+        self.data.zoom.set(&key, factor);
+        self.send(Write::Zoom(key, factor))
     }
     pub fn options(&self) {
         self.send(Write::Options(self.data.settings))
