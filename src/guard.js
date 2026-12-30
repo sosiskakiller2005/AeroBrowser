@@ -7,7 +7,8 @@
     }
     Object.defineProperty(window, '__aeroCanDiscard', {
         get() {
-            if (edited || window.frames.length || document.designMode === 'on' ||
+            if (edited || (document.readyState && document.readyState !== 'complete') ||
+                window.frames.length || document.designMode === 'on' ||
                 document.querySelector('iframe,object,embed,canvas,input[type=password],[contenteditable]:not([contenteditable=false])') ||
                 window.onbeforeunload) return false;
             for (const el of document.querySelectorAll('input,textarea,select')) {

@@ -18,6 +18,7 @@ pub enum Cmd {
     CustomZoom,
     DefaultZoom(u16),
     Menu,
+    DefaultBrowser,
     Theme,
     Star,
     History,
@@ -25,6 +26,8 @@ pub enum Cmd {
     Downloads,
     Search,
     Timers,
+    Adaptive,
+    Lightweight,
     Engine(usize),
     Timeout(u64, u64),
     TabList,
@@ -450,6 +453,7 @@ impl App {
                 }
                 self.store.options();
             }
+            DefaultBrowser => crate::registration::settings()?,
             Menu => self.main_menu(vec![
                 item("Новая вкладка\tCtrl+T", New),
                 item("Вернуть закрытую\tCtrl+Shift+T", Reopen),
@@ -479,6 +483,7 @@ impl App {
                     },
                     Theme,
                 ),
+                item("Сделать браузером по умолчанию", DefaultBrowser),
                 item("Поисковая система  ›", Search),
                 item("Защита от рекламы  ›", Filters),
                 item("Пароли  ›", Passwords),
@@ -501,24 +506,56 @@ impl App {
                 self.store.data.settings.search = i;
                 self.store.options()
             }
+            Adaptive | Lightweight => {
+                let s = &mut self.store.data.settings;
+                if matches!(cmd, Adaptive) {
+                    s.adaptive = !s.adaptive;
+                } else {
+                    s.low = !s.low;
+                    if !s.low {
+                        for t in &mut self.tabs {
+                            t.normal_target();
+                        }
+                    }
+                }
+                self.memory.reset();
+                self.store.options();
+                self.schedule();
+            }
             Timers => self.popup(
                 [
-                    (10, 30, "10 с / 30 с"),
-                    (60, 300, "1 мин / 5 мин"),
-                    (120, 900, "2 мин / 15 мин"),
-                    (300, 1800, "5 мин / 30 мин"),
-                    (600, 3600, "10 мин / 1 ч"),
-                ]
-                .into_iter()
-                .map(|(s, d, label)| {
+                    (
+                        format!("{} Адаптивный режим", if cfg.adaptive { "✓" } else { "  " }),
+                        Adaptive,
+                    ),
                     (
                         format!(
-                            "{} Сон / выгрузка   ·   {label}",
-                            if s == cfg.sleep { "✓" } else { "  " }
+                            "{} Фоновый LOW (эксперимент)",
+                            if cfg.low { "✓" } else { "  " }
                         ),
-                        Timeout(s, d),
-                    )
-                })
+                        Lightweight,
+                    ),
+                ]
+                .into_iter()
+                .chain(
+                    [
+                        (10, 30, "10 с / 30 с"),
+                        (60, 300, "1 мин / 5 мин"),
+                        (120, 900, "2 мин / 15 мин"),
+                        (300, 1800, "5 мин / 30 мин"),
+                        (600, 3600, "10 мин / 1 ч"),
+                    ]
+                    .into_iter()
+                    .map(|(s, d, label)| {
+                        (
+                            format!(
+                                "{} Сон / выгрузка   ·   {label}",
+                                if s == cfg.sleep { "✓" } else { "  " }
+                            ),
+                            Timeout(s, d),
+                        )
+                    }),
+                )
                 .collect(),
             )?,
             Timeout(s, d) => {

@@ -209,13 +209,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     Ok(())
                 })
             }
-            WM_TIMER if w.0 == 1 => {
-                let _ = KillTimer(Some(h), 1);
-                dispatch(|a| {
-                    a.manage(None);
-                    Ok(())
-                })
-            }
             WM_TIMER if w.0 >= crate::shield::STYLE_TIMER => {
                 let _ = KillTimer(Some(h), w.0);
                 let id = (w.0 - crate::shield::STYLE_TIMER) as u64;

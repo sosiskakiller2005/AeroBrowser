@@ -68,7 +68,7 @@ enum Write {
     Clear,
 }
 fn read(db: &Connection) -> Result<Data> {
-    db.execute_batch("PRAGMA journal_mode=WAL;")?;
+    db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS memory_policy(id INTEGER PRIMARY KEY, adaptive INTEGER NOT NULL, low INTEGER NOT NULL);")?;
     let list = |sql: &str| -> Result<Vec<Entry>> {
         let mut q = db.prepare(sql)?;
         q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
@@ -84,6 +84,7 @@ fn read(db: &Connection) -> Result<Data> {
                     search: r.get::<_, i64>(1)? as usize,
                     sleep: r.get::<_, i64>(2)? as u64,
                     discard: r.get::<_, i64>(3)? as u64,
+                    ..Settings::default()
                 })
             },
         )
@@ -95,6 +96,17 @@ fn read(db: &Connection) -> Result<Data> {
         || settings.discard > 604800
     {
         settings = Settings::default()
+    }
+    if let Some((adaptive, low)) = db
+        .query_row(
+            "SELECT adaptive,low FROM memory_policy WHERE id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+    {
+        settings.adaptive = adaptive;
+        settings.low = low;
     }
     Ok(Data {
         zoom: crate::zoom::Zoom::load(db)?,
@@ -129,10 +141,16 @@ fn write(db: &mut Connection, cmd: Write) -> Result<()> {
             }
         }
         Write::Options(s) => {
-            db.execute(
+            let tx = db.transaction()?;
+            tx.execute(
+                "INSERT OR REPLACE INTO memory_policy(id,adaptive,low) VALUES(1,?,?)",
+                params![s.adaptive, s.low],
+            )?;
+            tx.execute(
                 "INSERT OR REPLACE INTO options(id,dark,engine,sleep,discard,passwords) VALUES(1,?,?,?,?,?)",
                 params![s.dark, s.search as i64, s.sleep as i64, s.discard as i64,s.passwords],
             )?;
+            tx.commit()?;
         }
         Write::Session(s) => {
             let tx = db.transaction()?;

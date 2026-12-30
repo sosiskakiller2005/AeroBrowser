@@ -149,10 +149,11 @@ fn status(t: &crate::Tab, active: bool) -> (&'static str, Option<Action>) {
         return ("Защищена", None);
     }
     match t.state {
+        State::Low => ("Фоновая · LOW", Some(Action::Sleep)),
         State::Awake => ("Фоновая", Some(Action::Sleep)),
         State::Sleeping => ("Спящая", Some(Action::Wake)),
         State::Protected => ("Защищена", Some(Action::Sleep)),
-        State::Checking | State::Suspending => ("Проверка…", None),
+        State::Checking | State::Rechecking | State::Suspending => ("Проверка…", None),
     }
 }
 fn percent(load: Option<f64>) -> String {
@@ -180,7 +181,7 @@ impl Manager {
             });
         }
     }
-    fn draw(&mut self, tabs: &[crate::Tab], active: usize) {
+    fn draw(&mut self, tabs: &[crate::Tab], active: usize, pressure: &str) {
         self.actions.clear();
         draw_panel(self.h, |c, p, w, h| {
             let mem: Option<usize> = self.rows.iter().map(|r| r.mem).sum();
@@ -190,7 +191,11 @@ impl Manager {
             c.fill(rect(0, 0, w + 1, 60), p.bg, 0);
             c.text(
                 rect(20, 0, w - 40, 60),
-                &format!("RAM   {}       CPU   {}", mib(mem), percent(load)),
+                &format!(
+                    "RAM   {}       CPU   {}       {pressure}",
+                    mib(mem),
+                    percent(load)
+                ),
                 p.text,
                 19,
                 600,
@@ -351,7 +356,11 @@ impl App {
             _ => return Ok(false),
         }
         if let Some(m) = &mut self.manager {
-            m.draw(&self.tabs, self.active)
+            m.draw(
+                &self.tabs,
+                self.active,
+                self.memory.label(self.store.data.settings),
+            )
         }
         Ok(true)
     }

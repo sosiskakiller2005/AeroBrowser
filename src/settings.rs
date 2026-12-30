@@ -4,6 +4,8 @@ pub struct Settings {
     pub passwords: bool,
     pub dark: bool,
     pub search: usize,
+    pub adaptive: bool,
+    pub low: bool,
     pub sleep: u64,
     pub discard: u64,
 }
@@ -13,6 +15,8 @@ impl Default for Settings {
             passwords: true,
             dark: false,
             search: 0,
+            adaptive: true,
+            low: false,
             sleep: 120,
             discard: 900,
         }

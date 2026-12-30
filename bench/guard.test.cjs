@@ -22,6 +22,13 @@ test('untouched document is eligible', () => {
     const {window} = page([{type:'text',value:'',defaultValue:''}]);
     assert.equal(window.__aeroCanDiscard, true);
 });
+test('a document in transition cannot be discarded', () => {
+    const {window,document} = page();
+    document.readyState = 'interactive';
+    assert.equal(window.__aeroCanDiscard,false);
+    document.readyState = 'complete';
+    assert.equal(window.__aeroCanDiscard,true);
+});
 test('editing stays protected even after the DOM is replaced', () => {
     const {window, listeners} = page();
     listeners.input({isTrusted:true});

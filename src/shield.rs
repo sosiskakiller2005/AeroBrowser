@@ -320,11 +320,10 @@ impl App {
             return Ok(());
         }
         for i in 0..self.tabs.len() {
-            if i == self.active || (self.eager && i >= self.active) {
+            if i == self.active || self.tabs[i].requested {
                 self.ensure(i)?
             }
         }
-        self.eager = false;
         Ok(())
     }
 }

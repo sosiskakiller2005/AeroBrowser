@@ -7,6 +7,234 @@ use std::{
 };
 use windows::Win32::System::Com::*;
 
+#[path = "ram_tests.rs"]
+mod ram;
+
+fn target(t: &crate::Tab) -> COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL {
+    let mut level = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL;
+    unsafe {
+        t.view
+            .as_ref()
+            .unwrap()
+            .web
+            .cast::<ICoreWebView2_19>()
+            .unwrap()
+            .MemoryUsageTargetLevel(&mut level)
+            .unwrap();
+    }
+    level
+}
+fn prepare_switch(a: &mut App, mode: &str) {
+    // Earlier stages may already have aged other tabs past the sleep deadline.
+    // Only the second tab should cross the simulated threshold for this probe.
+    for tab in &mut a.tabs {
+        tab.since = Instant::now();
+    }
+    a.memory = Default::default();
+    a.store.data.settings.low = mode == "low";
+    a.store.data.settings.adaptive = false;
+    a.tabs[1].since = Instant::now() - Duration::from_secs(5);
+    if mode == "low" {
+        a.manage(None);
+        assert_eq!(a.tabs[1].state, State::Low);
+        assert_eq!(
+            target(&a.tabs[1]),
+            COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+        );
+    } else if mode == "adaptive" {
+        a.store.data.settings.adaptive = true;
+        a.memory.test_pressure(96);
+        a.tabs[1].since = Instant::now() - Duration::from_secs(11);
+        a.manage(None);
+        until(a, |a| a.tabs[1].state == State::Sleeping);
+    }
+    // The following two probes use the ordinary manual sleep and discard paths.
+    a.memory = Default::default();
+    a.store.data.settings.adaptive = false;
+    a.store.data.settings.low = false;
+}
+#[test]
+#[ignore = "Use bench/ram-tests.ps1 -Mode safety with localhost only"]
+fn ram_safety() {
+    use ram::{add, begin, finish, js, pause};
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, DownloadStartingEventHandler};
+    let (mut a, dir) = begin();
+    add(&mut a, 7);
+    // The local test uses no external page, debugging port, or host objects.
+    let web = a.tabs[0].view.as_ref().unwrap().web.clone();
+    let audio = "window.ctx=new AudioContext();let osc=ctx.createOscillator(),g=ctx.createGain();g.gain.value=0.001;osc.connect(g);g.connect(ctx.destination);osc.start();ctx.resume()";
+    unsafe {
+        web.CallDevToolsProtocolMethod(
+            w!("Runtime.evaluate"),
+            &HSTRING::from(serde_json::json!({"expression":audio,"userGesture":true}).to_string()),
+            &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|hr, _| hr)),
+        )
+        .unwrap();
+    }
+    until(&mut a, |a| a.tabs[0].view.as_ref().unwrap().busy());
+    a.select(1).unwrap();
+    let api = a.tabs[1]
+        .view
+        .as_ref()
+        .unwrap()
+        .web
+        .cast::<ICoreWebView2_4>()
+        .unwrap();
+    let file = dir.join("test.bin");
+    let mut token = 0;
+    unsafe {
+        api.add_DownloadStarting(
+            &DownloadStartingEventHandler::create(Box::new(move |_, args| {
+                let args = args.unwrap();
+                args.SetResultFilePath(&HSTRING::from(file.as_os_str()))?;
+                args.SetHandled(true)
+            })),
+            &mut token,
+        )
+        .unwrap();
+    }
+    js(
+        &mut a,
+        1,
+        "document.querySelector('a[href=\"/file\"]').href='/slow-file';document.querySelector('a[href=\"/slow-file\"]').click()",
+    );
+    until(&mut a, |a| {
+        a.tabs[1]
+            .view
+            .as_ref()
+            .unwrap()
+            .downloads
+            .iter()
+            .any(crate::downloads::Download::active)
+    });
+    a.select(6).unwrap();
+    js(
+        &mut a,
+        2,
+        "document.querySelector('input').value='unfinished'",
+    );
+    js(
+        &mut a,
+        3,
+        "document.body.appendChild(document.createElement('iframe'));true",
+    );
+    a.command(Cmd::Protect(4)).unwrap();
+    assert!(a.tabs[0].view.as_ref().unwrap().busy());
+    assert!(a.tabs[1].view.as_ref().unwrap().busy());
+    for t in &mut a.tabs {
+        t.since = Instant::now() - Duration::from_secs(60);
+    }
+    a.memory.test_pressure(96);
+    for _ in 0..6 {
+        a.manage(None);
+    }
+    until(&mut a, |a| a.tabs[5].state == State::Sleeping);
+    for i in [0, 1, 2, 3, 4, 6] {
+        assert!(!suspended(&a.tabs[i]), "unexpected sleep of {i}");
+        assert!(a.tabs[i].view.is_some());
+    }
+    assert_eq!(a.tabs[2].state, State::Protected);
+    assert_eq!(a.tabs[3].state, State::Protected);
+    assert_eq!(
+        js(&mut a, 2, "document.querySelector('input').value"),
+        r#""unfinished""#
+    );
+    eprintln!(
+        "Playing audio, active download, changed input, iframe, opt-out and active tab retained"
+    );
+    js(&mut a, 0, "ctx.close();true");
+    drop(web);
+    a.select(5).unwrap();
+    assert!(!suspended(&a.tabs[5]));
+    a.select(6).unwrap();
+    a.manage(Some(5));
+    until(&mut a, |a| a.tabs[5].state == State::Suspending);
+    a.select(5).unwrap();
+    until(&mut a, |a| !a.tabs[5].pending_suspend);
+    assert!(!suspended(&a.tabs[5]));
+    a.select(6).unwrap();
+    a.command(Cmd::Adaptive).unwrap();
+    a.command(Cmd::Lightweight).unwrap();
+    a.tabs[5].since = Instant::now() - Duration::from_secs(80);
+    a.manage(None);
+    assert_eq!(
+        target(&a.tabs[5]),
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    );
+    assert_eq!(js(&mut a, 5, "21*2"), "42");
+    a.select(5).unwrap();
+    assert_eq!(
+        target(&a.tabs[5]),
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    );
+    a.select(6).unwrap();
+    a.tabs[5].since = Instant::now() - Duration::from_secs(80);
+    a.manage(None);
+    assert_eq!(a.tabs[5].state, State::Low);
+    a.manage(Some(5));
+    until(&mut a, |a| a.tabs[5].state == State::Sleeping);
+    a.select(5).unwrap();
+    assert!(!suspended(&a.tabs[5]));
+    assert_eq!(
+        target(&a.tabs[5]),
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    );
+    pause(&mut a, 250);
+    until(&mut a, |a| {
+        a.tabs[1].view.as_ref().unwrap().downloads.is_empty()
+    });
+    assert_eq!(dir.join("test.bin").metadata().unwrap().len(), 65536);
+    unsafe {
+        api.remove_DownloadStarting(token).unwrap();
+    }
+    drop(api);
+    // Discard the older pinned page first and retain its original group for unpin.
+    a.command(Cmd::Lightweight).unwrap();
+    a.command(Cmd::Zoom(1)).unwrap();
+    a.select(6).unwrap();
+    let group = a.groups.create("Memory".into(), 1);
+    a.command(Cmd::Assign(0, group)).unwrap();
+    a.command(Cmd::Assign(5, group)).unwrap();
+    a.command(Cmd::Pin(5)).unwrap();
+    assert_eq!(a.tabs[0].id, 5);
+    for id in [0, 5] {
+        a.manage(Some(id));
+        until(&mut a, |a| {
+            a.tabs
+                .iter()
+                .any(|t| t.id == id && t.state == State::Sleeping)
+        });
+    }
+    a.find(0).unwrap().since = Instant::now() - Duration::from_secs(901);
+    a.find(5).unwrap().since = Instant::now() - Duration::from_secs(950);
+    let saved = a.tabs[0].page();
+    a.manage(None);
+    until(&mut a, |a| a.tabs[0].view.is_none());
+    assert_eq!(a.tabs[0].page(), saved);
+    assert_eq!(a.tabs[0].pin.unwrap().group, Some(group));
+    a.manage(None);
+    assert_eq!(a.find(0).unwrap().state, State::Sleeping);
+    a.select(0).unwrap();
+    until(&mut a, |a| {
+        a.tabs[0].view.is_some() && !a.tabs[0].loading && a.store.data.history.len() >= 8
+    });
+    check_factor(&a.tabs[0], saved.zoom);
+    a.command(Cmd::Pin(5)).unwrap();
+    assert_eq!(a.find(5).unwrap().group, Some(group));
+    a.command(Cmd::Lightweight).unwrap();
+    finish(a);
+    let db = rusqlite::Connection::open(dir.join("browser.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT adaptive,low FROM memory_policy WHERE id=1",
+            [],
+            |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?))
+        )
+        .unwrap(),
+        (false, true)
+    );
+}
+
 fn until(a: &mut App, predicate: impl Fn(&App) -> bool) {
     let start = Instant::now();
     while !predicate(a) {
@@ -113,12 +341,13 @@ fn evergreen_features() {
     }
     let mut app = crate::prepare(
         &dir,
-        vec![
+        crate::launch::Launch::parse(vec![
             "--group=Test".into(),
             format!("{base}/main"),
             format!("{base}/clean"),
             format!("{base}/draft"),
-        ],
+        ])
+        .unwrap(),
     )
     .unwrap();
     unsafe {
@@ -265,7 +494,7 @@ fn evergreen_features() {
     assert_eq!(s.tabs[0].entry.0, format!("{base}/draft"));
     assert!(s.tabs[0].pin.is_some() && s.tabs[1].pin.is_some());
     drop(db);
-    let mut second = crate::prepare(&dir, vec![]).unwrap();
+    let mut second = crate::prepare(&dir, Default::default()).unwrap();
     second.select(second.active).unwrap();
     until(&mut second, |a| a.store.data.history.len() == 4);
     assert_eq!(

@@ -2,7 +2,10 @@
 mod commands;
 mod editor;
 mod groups;
+mod instance;
+mod launch;
 mod passwords;
+mod registration;
 mod session;
 #[cfg(test)]
 mod session_tests;
@@ -53,6 +56,7 @@ fn dispatch(job: impl FnOnce(&mut App) -> Result<()> + 'static) {
     }
 }
 struct App {
+    memory: resources::Policy,
     manager: Option<ui::manager::Manager>,
     suggest: ui::suggest::Suggestions,
     shield: shield::Shield,
@@ -65,7 +69,6 @@ struct App {
     env: Option<ICoreWebView2Environment>,
     engine_path: Option<std::path::PathBuf>,
     bench_tabs: Vec<(u64, String)>,
-    eager: bool,
     clear_pending: bool,
     exiting: bool,
 }
@@ -105,6 +108,7 @@ impl App {
     }
     fn ensure(&mut self, i: usize) -> Result<()> {
         let t = &mut self.tabs[i];
+        t.requested = !t.url.is_empty() && t.view.is_none() && !t.creating;
         if !t.url.is_empty()
             && let Some(path) = &self.engine_path
         {
@@ -119,6 +123,7 @@ impl App {
         {
             engine::create(env, self.ui.h, t.id)?;
             t.creating = true;
+            t.requested = false;
         }
         Ok(())
     }
@@ -297,6 +302,19 @@ impl App {
         if self.shield.shared.measure
             && let Some(dir) = std::env::var_os("AEROBROWSER_DATA")
         {
+            if std::env::var_os("AEROBROWSER_BENCH_RAM").is_some() {
+                let count = |state| {
+                    self.tabs
+                        .iter()
+                        .filter(|t| t.view.is_some() && t.state == state)
+                        .count()
+                };
+                let sample = serde_json::json!({"low":count(resources::State::Low),"sleep":count(resources::State::Sleeping),"unloaded":self.tabs.iter().filter(|t|t.view.is_none()).count()});
+                let _ = std::fs::write(
+                    std::path::Path::new(&dir).join("memory.json"),
+                    sample.to_string(),
+                );
+            }
             for tab in &self.tabs {
                 tab.traffic.record(std::path::Path::new(&dir), tab.id);
             }
@@ -313,6 +331,12 @@ impl App {
                 || self.manager_message(msg)?
                 || self.suggestion_message(msg)?
             {
+                return Ok(());
+            }
+            if msg.hwnd == self.ui.h && msg.message == WM_TIMER && msg.wParam.0 == 1 {
+                // A pressure sample alone does not require repainting the window.
+                self.manage(None);
+                self.schedule();
                 return Ok(());
             }
             if msg.hwnd == self.ui.h && msg.message == WM_TIMER && msg.wParam.0 == 3 {
@@ -374,7 +398,7 @@ fn error(msg: &str) {
 }
 fn prepare(
     dir: &std::path::Path,
-    args: Vec<String>,
+    launch: launch::Launch,
 ) -> std::result::Result<App, Box<dyn std::error::Error>> {
     let ui = ui::Ui::create()?;
     WINDOW.set(ui.h);
@@ -384,28 +408,11 @@ fn prepare(
     })?;
     let mut session = std::mem::take(&mut store.data.session);
 
-    let mut entries: Vec<Page> = args
-        .iter()
-        .filter(|s| settings::allowed(s))
-        .map(|u| Page::new((u.clone(), String::new())))
-        .collect();
-    let eager = !entries.is_empty();
-    if eager {
-        // Preserve the previous session when opening command-line links.
-        session.active = session.tabs.len();
-        if let Some(name) = args
-            .iter()
-            .find_map(|s| s.strip_prefix("--group="))
-            .filter(|n| !n.trim().is_empty())
-        {
-            let g = session.groups.create(name.chars().take(48).collect(), 0);
-            session.groups.open.last_mut().unwrap().collapsed =
-                args.iter().any(|a| a == "--collapsed");
-            for page in &mut entries {
-                page.group = Some(g)
-            }
-        }
-        session.tabs.append(&mut entries);
+    let first_new = session.tabs.len();
+    let entries = launch.pages(&mut session.groups);
+    if !entries.is_empty() {
+        session.active = first_new;
+        session.tabs.extend(entries);
     }
     if session.tabs.is_empty() {
         session.tabs.push(Page::new(Entry::default()))
@@ -417,11 +424,19 @@ fn prepare(
         .enumerate()
         .map(|(i, mut p)| {
             p.zoom = store.data.zoom.factor(&p.entry.0);
-            Tab::restore(i as u64, p)
+            let mut t = Tab::restore(i as u64, p);
+            t.requested = i >= first_new && !t.url.is_empty();
+            t
         })
         .collect();
     let shield = shield::Shield::new(dir, handle, store.data.protection.clone());
+    let memory = resources::Policy::new(
+        &tabs,
+        &mut store.data.settings,
+        shield.shared.measure && first_new == 0,
+    );
     let app = App {
+        memory,
         manager: None,
         suggest: Default::default(),
         shield,
@@ -434,19 +449,35 @@ fn prepare(
         env: None,
         engine_path: Some(dir.join("WebView2")),
         bench_tabs: vec![],
-        eager,
         clear_pending: false,
         exiting: false,
     };
     app.ui.theme(app.store.data.settings.dark);
     Ok(app)
 }
-fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+fn run(args: Vec<String>) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    if let [option] = args.as_slice() {
+        match option.as_str() {
+            "--register" => return Ok(registration::register()?),
+            "--unregister" => return Ok(registration::unregister()?),
+            "--default-apps" => return Ok(registration::settings()?),
+            _ => {}
+        }
+    }
+    let launch = launch::Launch::parse(args).ok_or("Недопустимый адрес или параметры запуска.")?;
+    let eager = !launch.urls.is_empty();
     let dir = profiles::directory()?;
-    let _lock = profiles::lock(&dir)?;
-    let mut app = prepare(&dir, std::env::args().skip(1).collect())?;
+    let instance::Instance::Primary { _lock, pipe } = instance::acquire(&dir, &launch)? else {
+        return Ok(());
+    };
+    if std::env::var_os("AEROBROWSER_DATA").is_none()
+        && let Err(e) = registration::repair_moved()
+    {
+        error(&format!("Не удалось обновить регистрацию AeroBrowser. {e}"))
+    }
+    let mut app = prepare(&dir, launch)?;
+    let listener = instance::Listener::start(pipe, app.ui.h)?;
     let active = app.active;
-    let eager = app.eager;
     unsafe {
         let _ = ShowWindow(app.ui.h, SW_SHOWMAXIMIZED);
         // The launcher may override the first ShowWindow call via STARTUPINFO.
@@ -486,6 +517,12 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
             error(&e.to_string())
         }
         let mut changed = false;
+        if !app.exiting {
+            match listener.deliver(&mut app) {
+                Ok(delivered) => changed = delivered,
+                Err(e) => error(&e.to_string()),
+            }
+        }
         while !app.exiting {
             let Some(job) = QUEUE.with_borrow_mut(VecDeque::pop_front) else {
                 break;
@@ -507,15 +544,31 @@ fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     QUEUE.with_borrow_mut(VecDeque::clear);
     Ok(())
 }
-fn main() {
+fn main() -> std::process::ExitCode {
+    use std::process::ExitCode;
+    let Ok(args) = std::env::args_os()
+        .skip(1)
+        .map(|s| s.into_string())
+        .collect::<std::result::Result<Vec<_>, _>>()
+    else {
+        return ExitCode::FAILURE;
+    };
+    let interactive = args.is_empty();
     unsafe {
         if let Err(e) = CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() {
-            error(&e.to_string());
-            return;
+            if interactive {
+                error(&e.to_string());
+            }
+            return ExitCode::FAILURE;
         }
-        if let Err(e) = run() {
-            error(&e.to_string())
-        }
+        let result = run(args);
         CoUninitialize();
+        if let Err(e) = result {
+            if interactive {
+                error(&e.to_string())
+            }
+            return ExitCode::FAILURE;
+        }
     }
+    ExitCode::SUCCESS
 }

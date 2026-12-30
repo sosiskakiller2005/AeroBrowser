@@ -15,8 +15,11 @@ pub struct Tab {
     pub title: String,
     pub view: Option<View>,
     pub creating: bool,
+    pub requested: bool,
     pub since: Instant,
     pub state: State,
+    pub low_unavailable: bool,
+    pub pending_suspend: bool,
     pub generation: u64,
     pub loading: bool,
     pub protected: bool,
@@ -55,8 +58,11 @@ impl Tab {
             title,
             view: None,
             creating: false,
+            requested: false,
             since: Instant::now(),
             state: State::Awake,
+            low_unavailable: false,
+            pending_suspend: false,
             generation: 0,
             loading: false,
             protected: false,
@@ -77,11 +83,16 @@ impl Tab {
     }
     pub fn reset(&mut self) {
         self.generation += 1;
-        self.state = State::Awake;
         self.since = Instant::now();
-        if let Some(v) = &self.view {
+        if !self.normal_target() {
+            return;
+        }
+        if matches!(self.state, State::Sleeping | State::Suspending)
+            && let Some(v) = &self.view
+        {
             v.resume()
         }
+        self.state = State::Awake;
     }
 }
 #[cfg(test)]

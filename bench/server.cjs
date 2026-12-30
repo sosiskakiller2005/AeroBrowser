@@ -17,6 +17,13 @@ http.createServer((req,res)=>{
  fs.appendFileSync(log,JSON.stringify({time:Date.now(),...Object.fromEntries(u.searchParams)})+'\n');
  res.writeHead(204);return res.end();
  }
+ if(u.pathname==='/slow-file'){
+   res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="test.bin"','Content-Length':65536});
+   res.write(Buffer.alloc(1024));
+   const end=setTimeout(()=>res.end(Buffer.alloc(64512)),12000);
+   res.on('close',()=>clearTimeout(end));
+   return;
+ }
  if(u.pathname==='/file'){res.setHeader('Content-Disposition','attachment; filename="aero-test.txt"');return res.end('AeroBrowser download test');}
  if(!/^\/page\/\d+$/.test(u.pathname)){res.writeHead(404);return res.end();}
  const id=Number(u.pathname.split('/').pop());

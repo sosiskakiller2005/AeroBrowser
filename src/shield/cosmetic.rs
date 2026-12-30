@@ -122,7 +122,7 @@ impl App {
         t.style_epoch += 1;
         if matches!(
             t.state,
-            State::Sleeping | State::Suspending | State::Checking
+            State::Sleeping | State::Suspending | State::Checking | State::Rechecking
         ) {
             t.style_dirty = true;
             return;
@@ -151,7 +151,7 @@ impl App {
                 };
                 if matches!(
                     t.state,
-                    State::Sleeping | State::Suspending | State::Checking
+                    State::Sleeping | State::Suspending | State::Checking | State::Rechecking
                 ) {
                     t.style_dirty = true;
                     return Ok(());

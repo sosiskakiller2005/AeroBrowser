@@ -1,0 +1,16 @@
+{"count":7,"cycle":0,"gdi":27,"host":13287424,"private":209252352,"stage":"start","user":23,"ws":419721216}
+{"count":27,"cycle":1,"gdi":87,"host":14954496,"private":822468608,"stage":"open","user":63,"ws":1716334592}
+{"count":27,"cycle":1,"gdi":29,"host":14802944,"private":818626560,"stage":"closed","user":24,"ws":1715372032}
+{"count":7,"cycle":1,"gdi":27,"host":14770176,"private":289480704,"stage":"idle","user":23,"ws":504774656}
+{"count":27,"cycle":2,"gdi":87,"host":14917632,"private":811921408,"stage":"open","user":63,"ws":1703530496}
+{"count":27,"cycle":2,"gdi":29,"host":14794752,"private":807657472,"stage":"closed","user":24,"ws":1699508224}
+{"count":7,"cycle":2,"gdi":27,"host":14741504,"private":290451456,"stage":"idle","user":23,"ws":518148096}
+{"count":27,"cycle":3,"gdi":87,"host":14991360,"private":834654208,"stage":"open","user":63,"ws":1749561344}
+{"count":8,"cycle":3,"gdi":29,"host":14778368,"private":328716288,"stage":"closed","user":24,"ws":593801216}
+{"count":7,"cycle":3,"gdi":27,"host":14749696,"private":294506496,"stage":"idle","user":23,"ws":522821632}
+{"count":27,"cycle":4,"gdi":87,"host":14995456,"private":822857728,"stage":"open","user":63,"ws":1729794048}
+{"count":8,"cycle":4,"gdi":29,"host":14782464,"private":313409536,"stage":"closed","user":24,"ws":574005248}
+{"count":7,"cycle":4,"gdi":27,"host":14716928,"private":287203328,"stage":"idle","user":23,"ws":516333568}
+{"count":27,"cycle":5,"gdi":87,"host":15998976,"private":830390272,"stage":"open","user":63,"ws":1740570624}
+{"count":27,"cycle":5,"gdi":29,"host":15806464,"private":828735488,"stage":"closed","user":24,"ws":1739833344}
+{"count":7,"cycle":5,"gdi":27,"host":15765504,"private":290074624,"stage":"idle","user":23,"ws":519163904}

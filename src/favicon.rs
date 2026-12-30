@@ -433,6 +433,22 @@ mod tests {
     }
     #[test]
     fn png_and_icon_lifetime() {
+        // GetGuiResources counts all threads. Other tests create and release
+        // COM helper windows, so keep the strict equality check in isolation.
+        const CHILD: &str = "AERO_ICON_TEST_PROCESS";
+        if std::env::var_os(CHILD).is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "favicon::tests::png_and_icon_lifetime",
+                    "--test-threads=1",
+                ])
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(result.success());
+            return;
+        }
         let (tx, _) = std::sync::mpsc::channel();
         let worker = Worker::new(Path::new(":memory:"), 0, tx);
         assert!(worker.com);
