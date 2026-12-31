@@ -1,5 +1,5 @@
 //! The main menu uses the same transient surface as the address suggestions.
-// Native context menus retain Windows keyboard, scrolling and accessibility.
+use super::page_menu::Context;
 use super::*;
 
 pub(super) struct Menu {
@@ -7,6 +7,7 @@ pub(super) struct Menu {
     entries: Vec<(String, Cmd)>,
     selected: Option<usize>,
     prior_focus: HWND,
+    context: Option<Context>,
 }
 fn height(title: &str) -> i32 {
     if title.is_empty() { 9 } else { 26 }
@@ -15,7 +16,7 @@ impl Menu {
     fn draw(&self) {
         draw_panel(self.h, |c, p, w, _| {
             let mut y = 5;
-            for (i, (entry, _)) in self.entries.iter().enumerate() {
+            for (i, (entry, cmd)) in self.entries.iter().enumerate() {
                 let row = height(entry);
                 if entry.is_empty() {
                     c.fill(rect(10, y + 4, w - 20, 1), p.bg, 0);
@@ -27,7 +28,7 @@ impl Menu {
                     c.text(
                         rect(15, y, if key.is_empty() { w - 30 } else { w - 131 }, row),
                         name,
-                        p.text,
+                        if *cmd == Cmd::Empty { p.sub } else { p.text },
                         13,
                         400,
                         true,
@@ -61,13 +62,20 @@ impl Menu {
 }
 impl App {
     pub fn main_menu(&mut self, entries: Vec<(String, Cmd)>) -> Result<()> {
+        self.menu_at(entries, None)
+    }
+    pub(super) fn menu_at(
+        &mut self,
+        entries: Vec<(String, Cmd)>,
+        context: Option<Context>,
+    ) -> Result<()> {
         self.dismiss();
         self.close_menu();
         let owner = self.ui.h;
         unsafe {
             let mut client = RECT::default();
             GetClientRect(owner, &mut client)?;
-            let width = self.ui.px(304) + 2;
+            let width = self.ui.px(if context.is_some() { 350 } else { 304 }) + 2;
             let height = self
                 .ui
                 .px(10 + entries.iter().map(|(s, _)| height(s)).sum::<i32>())
@@ -77,6 +85,9 @@ impl App {
                 y: self.ui.px(86),
             };
             let _ = ClientToScreen(owner, &mut pt);
+            if let Some(ctx) = &context {
+                pt = ctx.point;
+            }
             let mut monitor = MONITORINFO {
                 cbSize: size_of::<MONITORINFO>() as _,
                 ..Default::default()
@@ -90,6 +101,9 @@ impl App {
                 || width > monitor.rcWork.right - monitor.rcWork.left
             {
                 if let Some(cmd) = self.ui.menu(entries) {
+                    if let Some(ctx) = context {
+                        return ctx.select(self, cmd);
+                    }
                     self.command(cmd)?
                 }
                 return Ok(());
@@ -102,6 +116,7 @@ impl App {
                 entries,
                 selected: None,
                 prior_focus,
+                context,
             });
             if motion::allowed(SPI_GETMENUANIMATION) {
                 self.ui.motion.appear(owner, h);
@@ -176,7 +191,7 @@ impl App {
                 .unwrap_or(if down { n - 1 } else { 0 });
                 for _ in 0..n {
                     index = (index + if down { 1 } else { n - 1 }) % n;
-                    if !menu.entries[index].0.is_empty() {
+                    if menu.entries[index].1 != Cmd::Empty {
                         menu.selected = Some(index);
                         break;
                     }
@@ -191,7 +206,14 @@ impl App {
         }
         if let Some(i) = pick {
             let command = menu.entries[i].1.clone();
+            if command == Cmd::Empty {
+                return Ok(true);
+            }
+            let context = menu.context.take();
             self.close_menu();
+            if let Some(ctx) = context {
+                return ctx.select(self, command).map(|_| true);
+            }
             self.command(command)?;
             if !self.exiting {
                 self.schedule();

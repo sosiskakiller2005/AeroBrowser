@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aero Layout Lab</title>
+<link rel="icon" href="/sun.svg">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5fb;color:#142c45;font:16px/1.45 'Segoe UI',sans-serif;--mode:phone;--accent:#007b70}
+header{background:#102e48;color:white;display:flex;justify-content:space-between;padding:18px 5%;font-weight:600}
+main{width:90%;margin:4% auto}
+h1{font-size:clamp(28px,5vw,62px);letter-spacing:-.04em;margin:12px 0}
+#label{color:var(--accent);font-weight:700;letter-spacing:.1em}
+section{display:grid;grid-template-columns:1fr;gap:14px;margin:26px 0}
+article{background:white;border-radius:14px;padding:20px;box-shadow:0 3px 20px #25456a0a}
+strong{display:block;color:var(--accent);font-size:26px}
+button{border:none;background:var(--accent);color:white;border-radius:8px;font:inherit;padding:10px 18px;cursor:pointer}
+@media(min-width:768px){body{--mode:tablet;--accent:#395ab4}section{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:1200px){body{--mode:desktop;--accent:#7042ac}section{grid-template-columns:repeat(3,1fr)}}
+</style>
+<header><span>Aero Layout Lab</span><span id="label2">localhost</span></header>
+<main>
+<div id="label">CSS</div>
+<h1 id="size">Server HTML marker</h1>
+<p id="status">Ответ сервера</p>
+<section><article>DPR<strong id="ratio"></strong></article><article>Ориентация<strong id="orient"></strong></article><article>Кэш скрипта<strong id="build"></strong></article></section>
+<button id="error">Вызвать ошибку JS</button>
+</main>
+<script src="/revision.js"></script>
+<script>
+function render(){
+  document.querySelector('#label').textContent=getComputedStyle(document.body).getPropertyValue('--mode').toUpperCase();
+  document.querySelector('#size').textContent=innerWidth+' × '+innerHeight;
+  document.querySelector('#status').textContent=['DOM','после JS'].join(' ');
+  document.querySelector('#ratio').textContent=Number(devicePixelRatio.toFixed(3));
+  document.querySelector('#orient').textContent=matchMedia('(orientation: portrait)').matches?'Портретная':'Альбомная';
+  document.querySelector('#build').textContent='r'+window.revision;
+}
+function testError(){throw new Error('Aero Layout Lab · test error')}
+window.addEventListener('resize',render);
+function trackDpr(){
+  matchMedia('(resolution: '+devicePixelRatio+'dppx)').addEventListener('change',()=>{render();trackDpr()},{once:true});
+}
+trackDpr();
+document.querySelector('#error').onclick=testError;
+render();
+console.info('Aero Layout Lab · ready');
+setTimeout(testError,250);
+</script>
+</html>

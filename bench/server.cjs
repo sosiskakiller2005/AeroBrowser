@@ -1,10 +1,23 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const log = process.argv[2];
+let revision=0;
 const body = '<article><h2>Arctic research</h2><p>Observations from the field · 2026</p></article>'.repeat(450);
 http.createServer((req,res)=>{
  const u = new URL(req.url,'http://127.0.0.1');
  res.setHeader('Cache-Control','no-store');
+ if(u.pathname==='/responsive'){
+   res.setHeader('Content-Type','text/html; charset=utf-8');
+   return res.end(fs.readFileSync(require('node:path').join(__dirname,'responsive.html')));
+ }
+ if(u.pathname==='/lab-ua'){
+   res.setHeader('Content-Type','text/plain');
+   return res.end(/Android.*Mobile/.test(req.headers['user-agent']||'')?'mobile':'desktop');
+ }
+ if(u.pathname==='/revision.js'){
+   res.writeHead(200,{'Cache-Control':'public, max-age=3600','Content-Type':'text/javascript'});
+   return res.end('window.revision='+ ++revision);
+ }
  if(u.pathname==='/aero.png'){
    res.setHeader('Content-Type','image/png');
    return res.end(fs.readFileSync(require('node:path').join(__dirname,'../assets/AeroBrowser.png')));

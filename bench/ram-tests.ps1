@@ -1,4 +1,4 @@
-param([ValidateSet("base","adaptive","low","cycles","safety")]$Mode,[int]$Rounds=3)
+param([ValidateSet("base","adaptive","low","cycles","safety","developer")]$Mode,[int]$Rounds=3)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 . "$root/env.ps1"
@@ -17,6 +17,7 @@ fn prepare_switch(_: &mut App,mode:&str){assert_eq!(mode,"base");}'
  }
 }
 if($Mode -in 'cycles','safety'){$test="ram_$Mode";$Rounds=1}
+if($Mode -eq 'developer'){$test='developer_evergreen';$Rounds=1}
 $folder=New-Item -ItemType Directory "$PSScriptRoot/runs/$Mode-lab-$(Get-Date -Format yyyyMMdd-HHmmss)"
 $prev=@($env:AERO_TEST_DIR,$env:AERO_MODE,$env:AEROBROWSER_DATA,$env:AEROBROWSER_MEASURE)
 $env:AERO_MODE=$Mode

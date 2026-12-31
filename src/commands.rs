@@ -9,6 +9,13 @@ pub enum Cmd {
     Next(bool),
     Focus,
     Reload,
+    DevTools,
+    PageCommand(i32),
+    PageSubmenu(Vec<(String, Cmd)>),
+    Source,
+    HardReload,
+    Responsive,
+    Device(crate::ui::responsive::Control),
     Back,
     Forward,
     Home,
@@ -79,7 +86,7 @@ fn entry_label((url, title): &Entry) -> String {
         .collect()
 }
 impl App {
-    fn popup(&mut self, list: Vec<(String, Cmd)>) -> Result<()> {
+    pub fn popup(&mut self, list: Vec<(String, Cmd)>) -> Result<()> {
         if let Some(cmd) = self.ui.menu(list) {
             self.command(cmd)?
         }
@@ -167,7 +174,16 @@ impl App {
         let idx = self.active;
         let cfg = self.store.data.settings;
         match cmd {
-            Empty => (),
+            Empty | PageCommand(_) | PageSubmenu(_) => (),
+            DevTools => {
+                if let Some(v) = self.view() {
+                    unsafe { v.web.OpenDevToolsWindow()? }
+                }
+            }
+            Source => self.view_source()?,
+            HardReload => self.hard_reload()?,
+            Responsive => self.toggle_preview()?,
+            Device(action) => self.device_action(action)?,
             New => self.open(Entry::default())?,
             Close => self.close(self.tabs[idx].id)?,
             Reopen => self.reopen()?,
@@ -463,6 +479,9 @@ impl App {
                 item("Закладки\tCtrl+B", Bookmarks),
                 item("История\tCtrl+H", History),
                 item("Загрузки\tCtrl+J", Downloads),
+                item("Инструменты разработчика\tF12", DevTools),
+                item("Просмотреть код страницы\tCtrl+U", Source),
+                item("Адаптивная вёрстка\tCtrl+Shift+M", Responsive),
                 item("", Empty),
                 item("Увеличить\tCtrl++", Zoom(1)),
                 item("Уменьшить\tCtrl+−", Zoom(-1)),

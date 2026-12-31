@@ -56,6 +56,8 @@ fn dispatch(job: impl FnOnce(&mut App) -> Result<()> + 'static) {
     }
 }
 struct App {
+    preview: Option<ui::responsive::Preview>,
+    source_window: Option<ui::developer::Source>,
     memory: resources::Policy,
     manager: Option<ui::manager::Manager>,
     suggest: ui::suggest::Suggestions,
@@ -128,6 +130,13 @@ impl App {
         Ok(())
     }
     fn select(&mut self, i: usize) -> Result<()> {
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|p| p.id != self.tabs[i].id)
+        {
+            self.stop_preview()?;
+        }
         self.hide_zoom();
         self.dismiss();
         self.restore_icons();
@@ -297,6 +306,8 @@ impl App {
         self.hide_zoom();
         self.dismiss();
         self.close_manager();
+        self.source_window.take();
+        self.preview.take();
         self.exiting = true;
         self.save();
         if self.shield.shared.measure
@@ -325,7 +336,9 @@ impl App {
     }
     fn process(&mut self, msg: &MSG) -> Result<()> {
         unsafe {
-            if self.menu_message(msg)?
+            if self.source_message(msg)
+                || self.preview_key(msg)?
+                || self.menu_message(msg)?
                 || self.motion_message(msg)
                 || self.zoom_message(msg)?
                 || self.manager_message(msg)?
@@ -436,6 +449,8 @@ fn prepare(
         shield.shared.measure && first_new == 0,
     );
     let app = App {
+        preview: None,
+        source_window: None,
         memory,
         manager: None,
         suggest: Default::default(),

@@ -7,6 +7,8 @@ use std::{
 };
 use windows::Win32::System::Com::*;
 
+#[path = "developer_tests.rs"]
+mod developer_tests;
 #[path = "ram_tests.rs"]
 mod ram;
 

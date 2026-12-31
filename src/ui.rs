@@ -11,10 +11,16 @@ use windows::{
 };
 #[path = "app_menu.rs"]
 mod app_menu;
+#[path = "developer.rs"]
+pub mod developer;
 #[path = "manager.rs"]
 pub mod manager;
 #[path = "motion.rs"]
 mod motion;
+#[path = "page_menu.rs"]
+pub mod page_menu;
+#[path = "responsive.rs"]
+pub mod responsive;
 #[path = "suggest.rs"]
 pub mod suggest;
 #[path = "zoom_panel.rs"]
@@ -31,10 +37,17 @@ pub const WAKE: u32 = WM_APP + 10;
 pub const DB_ERROR: u32 = WM_APP + 11;
 thread_local! {static DARK:Cell<bool>=const{Cell::new(false)};}
 pub fn shortcut(key: u32) -> Option<Cmd> {
-    use Cmd::*;
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) < 0 };
-    let shift = down(VK_SHIFT);
-    Some(match (down(VK_CONTROL), key) {
+    shortcut_for(key, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU))
+}
+fn shortcut_for(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Cmd> {
+    use Cmd::*;
+    Some(match (ctrl, key) {
+        (false, 123) if !alt && !shift => DevTools,
+        (true, 73 | 74) if shift && !alt => DevTools,
+        (true, 85) if !shift && !alt => Source,
+        (true, 82) if shift && !alt => HardReload,
+        (true, 77) if shift && !alt => Responsive,
         (false, 27) if shift => Manager,
         (true, 84) if shift => Reopen,
         (true, 84) => New,
@@ -49,8 +62,8 @@ pub fn shortcut(key: u32) -> Option<Cmd> {
         (true, 187 | 107) => Zoom(1),
         (true, 189 | 109) => Zoom(-1),
         (true, 48 | 96) => Zoom(0),
-        (false, 37) if down(VK_MENU) => Back,
-        (false, 39) if down(VK_MENU) => Forward,
+        (false, 37) if alt => Back,
+        (false, 39) if alt => Forward,
         _ => return None,
     })
 }
@@ -63,6 +76,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                     dispatch(move |a| {
                         if l.0 == a.ui.edit.0 as isize {
                             a.input_changed(event == EN_CHANGE);
+                        } else if event == EN_KILLFOCUS {
+                            a.preview_commit(HWND(l.0 as _))?;
                         }
                         Ok(())
                     });
@@ -137,6 +152,9 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
                 let (x, y) = (l.0 as i16 as i32, (l.0 >> 16) as i16 as i32);
                 let _ = SetCapture(h);
                 dispatch(move |app| {
+                    if app.preview_start_drag(x, y) {
+                        return Ok(());
+                    }
                     app.ui.drag = if let Some((_, Cmd::Select(id))) = app.ui.hit(x, y) {
                         Some(Drag {
                             id,
@@ -153,12 +171,18 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
             WM_MOUSEMOVE if GetCapture() == h && w.0 & 1 != 0 => {
                 let (x, y) = (l.0 as i16 as i32, (l.0 >> 16) as i16 as i32);
                 dispatch(move |app| {
+                    if app.preview_drag(x, y)? {
+                        return Ok(());
+                    }
                     app.ui.track(x, y);
                     Ok(())
                 })
             }
             WM_CAPTURECHANGED => dispatch(|app| {
                 app.ui.drag = None;
+                if let Some(p) = &mut app.preview {
+                    p.drag = None;
+                }
                 Ok(())
             }),
             WM_LBUTTONUP | WM_MBUTTONUP | WM_RBUTTONUP => {
@@ -674,6 +698,12 @@ impl App {
                 true,
             );
             r.top = px(91);
+            if let Some(p) = &mut self.preview
+                && let Some(v) = &self.tabs[self.active].view
+                && !IsIconic(h).as_bool()
+            {
+                r = p.layout(&self.ui, r, v);
+            }
             if let Some(v) = self.view() {
                 let show = !IsIconic(h).as_bool() && r.bottom > r.top;
                 if show {
@@ -692,6 +722,9 @@ impl App {
     }
     pub fn click(&mut self, x: i32, y: i32, msg: u32) -> Result<()> {
         if msg == WM_LBUTTONUP {
+            if self.preview_drag(x, y)? {
+                return Ok(());
+            }
             self.ui.track(x, y);
             if let Some(d) = self.ui.drag.take() {
                 if let Some((to, _)) = d.target {
@@ -741,7 +774,7 @@ impl App {
                 return;
             }
             let full = t.view.is_none();
-            let height = if full && !frame {
+            let height = if (full || self.preview.is_some()) && !frame {
                 r.bottom
             } else {
                 self.ui.px(91)
@@ -964,19 +997,22 @@ impl App {
             let shield = rect(w - 198, 48, 34, 36);
             if !t.url.is_empty() {
                 let badge = rect(w - 249, 53, 49, 26);
-                let custom = crate::zoom::different(t.zoom, self.store.data.zoom.default_factor());
+                let custom = t.preview
+                    || crate::zoom::different(t.zoom, self.store.data.zoom.default_factor());
                 let bg = if custom { p.tint } else { p.field };
                 c.fill(badge, bg, 8);
                 self.ui.motion.hover(&c, badge, &ZoomPanel, bg, p.bg);
                 c.text(
                     badge,
-                    &format!("{:.0}%", 100. * t.zoom),
+                    &format!("{:.0}%", 100. * if t.preview { 1. } else { t.zoom }),
                     if custom { p.accent } else { p.sub },
                     12,
                     600,
                     false,
                 );
-                hit(badge, ZoomPanel);
+                if !t.preview {
+                    hit(badge, ZoomPanel);
+                }
             }
             self.ui.motion.hover(&c, shield, &Shield, p.field, p.tint);
             let host = crate::shield::host(&t.url).unwrap_or_default();
@@ -1019,6 +1055,9 @@ impl App {
                     false,
                 );
                 hit(b, cmd);
+            }
+            if let Some(preview) = &self.preview {
+                preview.draw(&c, &p, w, &mut hit);
             }
             if full {
                 let y = (ht / 2 - 65).max(104);
@@ -1094,6 +1133,14 @@ const REDRAW: u32 = WM_APP + 21;
 unsafe extern "system" fn panel_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
+            WM_CTLCOLORSTATIC => {
+                let dc = HDC(w.0 as _);
+                let p = Palette::new(DARK.get());
+                SetTextColor(dc, p.text);
+                SetBkColor(dc, p.bar);
+                SetDCBrushColor(dc, p.bar);
+                return LRESULT(GetStockObject(DC_BRUSH).0 as _);
+            }
             WM_ERASEBKGND => return LRESULT(1),
             WM_MOUSEACTIVATE if GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0 => {
                 return LRESULT(MA_NOACTIVATE as _);
@@ -1108,7 +1155,9 @@ unsafe extern "system" fn panel_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
                 let _ = InvalidateRect(Some(h), None, false);
             }
             WM_CLOSE => dispatch(move |a| {
-                if a.manager.as_ref().is_some_and(|m| m.h == h) {
+                if a.source_window.as_ref().is_some_and(|s| s.h == h) {
+                    a.source_window.take();
+                } else if a.manager.as_ref().is_some_and(|m| m.h == h) {
                     a.close_manager()
                 } else if a.ui.menu_panel.is_some() {
                     a.close_menu()

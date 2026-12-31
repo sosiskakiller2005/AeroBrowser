@@ -2,6 +2,7 @@ use crate::{engine::View, resources::State, storage::Entry};
 use std::time::Instant;
 
 pub struct Tab {
+    pub preview: bool,
     pub pin: Option<crate::groups::Pin>,
     pub style_epoch: u64,
     pub style_dirty: bool,
@@ -45,6 +46,7 @@ impl Tab {
     }
     pub fn new(id: u64, (url, title): Entry) -> Self {
         Self {
+            preview: false,
             style_epoch: 0,
             style_dirty: false,
             styled: false,

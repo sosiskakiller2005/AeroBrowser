@@ -67,6 +67,9 @@ impl Zoom {
 impl Tab {
     pub fn apply_zoom(&mut self, z: f64) -> Result<()> {
         self.zoom = z;
+        if self.preview {
+            return Ok(());
+        }
         if let Some(v) = &self.view {
             unsafe {
                 let mut actual = 0.;
@@ -111,6 +114,9 @@ impl App {
         self.show_zoom()
     }
     pub fn change_zoom(&mut self, delta: i32) -> Result<()> {
+        if self.preview.is_some() {
+            return self.preview_zoom(delta);
+        }
         let t = &self.tabs[self.active];
         let Some(key) = site(&t.url) else {
             return Ok(());
@@ -141,6 +147,14 @@ impl App {
             ctrl.ZoomFactor(&mut actual)?;
         }
         let t = &self.tabs[i];
+        if t.preview {
+            if different(actual, 1.) {
+                unsafe {
+                    ctrl.SetZoomFactor(1.)?;
+                }
+            }
+            return Ok(());
+        }
         if !different(t.zoom, actual) {
             return Ok(());
         }

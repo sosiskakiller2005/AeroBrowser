@@ -119,6 +119,7 @@ pub fn create(env: &ICoreWebView2Environment, h: HWND, id: u64) -> Result<()> {
 }
 
 pub struct View {
+    pub document: std::rc::Rc<crate::ui::developer::Document>,
     pub ctrl: ICoreWebView2Controller,
     pub web: ICoreWebView2,
     pub downloads: Vec<Download>,
@@ -200,6 +201,7 @@ impl View {
         unsafe {
             let web = ctrl.CoreWebView2()?;
             let mut view = Self {
+                document: Default::default(),
                 ctrl: ctrl.clone(),
                 web: web.clone(),
                 downloads: Vec::new(),
@@ -210,6 +212,8 @@ impl View {
             s.SetAreHostObjectsAllowed(false)?;
             s.SetIsWebMessageEnabled(false)?;
             s.SetAreDefaultContextMenusEnabled(true)?;
+            // Keep Chromium's native context command with its exact frame and node.
+            s.SetAreDevToolsEnabled(true)?;
             s.SetIsScriptEnabled(true)?;
             s.SetIsZoomControlEnabled(true)?;
             macro_rules! listen {
@@ -303,6 +307,8 @@ impl View {
                                 a.MenuItems()?.InsertValueAtIndex(0, &item)?;
                             }
                         }
+                        // On failure leave the original Chromium menu untouched.
+                        let _ = ui::page_menu::show(id, a);
                     }
                     Ok(())
                 }
@@ -342,6 +348,20 @@ impl View {
                 }
             );
             let navigation = traffic.clone();
+            let resource = view.document.clone();
+            listen!(
+                web.cast::<ICoreWebView2_2>()?,
+                add_WebResourceResponseReceived,
+                remove_WebResourceResponseReceived,
+                WebResourceResponseReceivedEventHandler,
+                move |_, args| {
+                    if let Some(args) = args {
+                        let _ = resource.received(&args);
+                    }
+                    Ok(())
+                }
+            );
+            let document = view.document.clone();
             listen!(
                 web,
                 add_NavigationStarting,
@@ -355,6 +375,7 @@ impl View {
                             return Ok(());
                         }
                         navigation.begin(&u);
+                        document.begin(&u);
                         dispatch(move |app| {
                             if let Some(t) = app.find(id) {
                                 t.style_epoch += 1;
